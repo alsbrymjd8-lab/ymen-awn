@@ -143,20 +143,20 @@ export function AdminPage() {
       </div>
 
       {/* Tabs */}
-      <div className="mb-6 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <div className="mb-6 grid grid-cols-3 gap-2 border-b border-slate-200 pb-3 sm:flex sm:flex-wrap">
         <button
           type="button"
           onClick={() => setActiveTab('orders')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-[11px] font-extrabold transition sm:px-4 sm:text-sm ${
             activeTab === 'orders'
               ? 'bg-[#F59E0B] text-[#0F172A] shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+              : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
           }`}
         >
-          <ClipboardList className="h-4 w-4" />
-          <span>إدارة الطلبات</span>
+          <ClipboardList className="h-4 w-4 shrink-0" />
+          <span className="truncate">الطلبات</span>
           {newOrdersCount > 0 && (
-            <span className="rounded-full bg-[#0F172A] px-2 py-0.5 text-[11px] font-bold text-[#F59E0B]">
+            <span className="rounded-full bg-[#0F172A] px-1.5 py-0.5 text-[10px] font-bold text-[#F59E0B]">
               {newOrdersCount}
             </span>
           )}
@@ -165,16 +165,16 @@ export function AdminPage() {
         <button
           type="button"
           onClick={() => setActiveTab('workers')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-[11px] font-extrabold transition sm:px-4 sm:text-sm ${
             activeTab === 'workers'
               ? 'bg-[#F59E0B] text-[#0F172A] shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+              : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
           }`}
         >
-          <Users className="h-4 w-4" />
-          <span>إدارة العمال</span>
+          <Users className="h-4 w-4 shrink-0" />
+          <span className="truncate">العمال</span>
           {pendingWorkersCount > 0 && (
-            <span className="rounded-full bg-[#0F172A] px-2 py-0.5 text-[11px] font-bold text-[#F59E0B]">
+            <span className="rounded-full bg-[#0F172A] px-1.5 py-0.5 text-[10px] font-bold text-[#F59E0B]">
               {pendingWorkersCount}
             </span>
           )}
@@ -183,14 +183,14 @@ export function AdminPage() {
         <button
           type="button"
           onClick={() => setActiveTab('settings')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-[11px] font-extrabold transition sm:px-4 sm:text-sm ${
             activeTab === 'settings'
               ? 'bg-[#F59E0B] text-[#0F172A] shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+              : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
           }`}
         >
-          <Settings className="h-4 w-4" />
-          <span>إعدادات المنصة</span>
+          <Settings className="h-4 w-4 shrink-0" />
+          <span className="truncate">الإعدادات</span>
         </button>
       </div>
 

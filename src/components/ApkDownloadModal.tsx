@@ -1,4 +1,4 @@
-import { Download, ShieldAlert, Smartphone, X } from 'lucide-react';
+import { Download, ShieldAlert, X } from 'lucide-react';
 
 interface ApkDownloadModalProps {
   isOpen: boolean;
@@ -25,9 +25,11 @@ export function ApkDownloadModal({ isOpen, onClose, apkUrl }: ApkDownloadModalPr
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#0F172A] text-[#F59E0B]">
-              <Smartphone className="h-6 w-6" />
-            </div>
+            <img
+              src="/logo.png"
+              alt="شعار يمن عون"
+              className="h-12 w-12 shrink-0 rounded-xl border border-amber-400/35 bg-[#10182B] object-cover"
+            />
             <div>
               <h2 id="apk-modal-title" className="text-lg font-extrabold text-[#0F172A]">
                 تطبيق يمن عون للأندرويد

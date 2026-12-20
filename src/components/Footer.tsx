@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Lock, MessageCircle, ShieldCheck } from 'lucide-react';
+import { Lock, MessageCircle } from 'lucide-react';
 import { dataService } from '../services/dataService';
 import { buildWhatsAppUrl } from '../utils/phone';
 
@@ -17,8 +17,12 @@ export function Footer() {
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-white">
-              <ShieldCheck className="h-5 w-5 text-[#F59E0B]" />
+            <div className="flex items-center gap-2.5 text-white">
+              <img
+                src="/logo.png"
+                alt="يمن عون"
+                className="h-9 w-9 rounded-xl border border-amber-400/30 bg-[#10182B] object-cover"
+              />
               <span className="text-lg font-extrabold">يمن عون</span>
             </div>
             <p className="mt-1.5 max-w-md text-xs leading-6 text-slate-400">
