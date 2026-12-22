@@ -68,6 +68,15 @@ async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
   return response.blob();
 }
 
+const ALLOWED_UPLOAD_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+
 async function uploadToPrivateBucket(
   bucket: StorageBucketName,
   folder: string,
@@ -96,10 +105,18 @@ async function uploadToPrivateBucket(
     }
   }
 
+  const mimeType = (blob.type || 'image/jpeg').toLowerCase();
+  if (!ALLOWED_UPLOAD_IMAGE_TYPES.has(mimeType)) {
+    throw new Error('صيغة الملف غير مدعومة. يرجى رفع صورة (JPG أو PNG أو WebP).');
+  }
+  if (blob.size > MAX_UPLOAD_BYTES) {
+    throw new Error('حجم الصورة يتجاوز الحد المسموح (5 ميجابايت).');
+  }
+
   const path = `${folder}/${randomPathSegment()}.${ext}`;
   const { error } = await client.storage.from(bucket).upload(path, blob, {
     upsert: false,
-    contentType: blob.type || 'image/jpeg',
+    contentType: mimeType,
   });
 
   if (error) {

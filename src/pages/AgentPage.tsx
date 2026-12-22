@@ -622,7 +622,7 @@ export function AgentPage() {
                 <CheckCircle2 className="h-8 w-8" />
               </div>
               <h2 className="mt-4 text-lg font-black text-[var(--text-primary)] sm:text-xl">
-                تم تسجيل مقدّم الخدمة وإرساله للمراجعة!
+                تم تسجيل مقدّم الخدمة وإرساله للمراجعة
               </h2>
               <p className="mt-2 text-xs leading-6 text-[var(--text-secondary)] sm:text-sm">
                 تم حفظ بيانات <strong className="text-[var(--text-primary)]">«{registeredSuccess.fullName}»</strong> بنجاح وإخفاء الوثائق الحساسة تلقائياً. تفعيل حسابه أو تعيين كلمة سر له يتم من قِبل إدارة عون فقط.

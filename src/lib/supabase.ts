@@ -40,10 +40,10 @@ if (!hasUrl && !hasKey) {
   configError = null;
   validConfig = false;
 } else if (!isValidHttpUrl(rawUrl)) {
-  configError = 'قيمة VITE_SUPABASE_URL غير صالحة. تم تفعيل وضع المعاينة المحلي تلقائياً.';
+  configError = 'إعدادات الاتصال بالخادم غير مكتملة، يعمل التطبيق حالياً بوضع المعاينة المحلي.';
   validConfig = false;
 } else if (!isValidAnonKey(rawAnonKey)) {
-  configError = 'قيمة VITE_SUPABASE_ANON_KEY غير صالحة أو ناقصة. تم تفعيل وضع المعاينة المحلي تلقائياً.';
+  configError = 'إعدادات الاتصال بالخادم غير مكتملة، يعمل التطبيق حالياً بوضع المعاينة المحلي.';
   validConfig = false;
 } else {
   validConfig = true;
@@ -62,11 +62,10 @@ function createSafeClient(): { client: SupabaseClient | null; error: string | nu
       },
     });
     return { client, error: null };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'تعذّر تهيئة عميل Supabase.';
+  } catch {
     return {
       client: null,
-      error: `فشل تهيئة Supabase (${message}). تم تفعيل وضع المعاينة المحلي تلقائياً.`,
+      error: 'تعذّرت تهيئة الاتصال بالخادم، يعمل التطبيق حالياً بوضع المعاينة المحلي.',
     };
   }
 }
@@ -78,7 +77,7 @@ export const isSupabaseConfigured: boolean = supabase !== null;
 export const isDemoMode: boolean = !isSupabaseConfigured;
 export const supabaseConfigError: string | null = initialized.error;
 
-if (supabaseConfigError && typeof console !== 'undefined') {
+if (import.meta.env.DEV && supabaseConfigError && typeof console !== 'undefined') {
   console.warn('[Awn Config]', supabaseConfigError);
 }
 

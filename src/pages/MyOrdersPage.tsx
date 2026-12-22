@@ -202,7 +202,7 @@ export function MyOrdersPage() {
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="text-base font-black text-[var(--text-primary)]">
-                تم استلام طلبك بنجاح!
+                تم استلام طلبك بنجاح
               </h2>
               <p className="mt-1 text-xs leading-6 text-[var(--text-secondary)]">
                 احتفظ برقم الطلب التالي للمتابعة من أي جهاز:{' '}

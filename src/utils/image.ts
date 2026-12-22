@@ -1,6 +1,15 @@
+const ALLOWED_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
+
+const MAX_RAW_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
+
 /**
- * Compresses an uploaded image file client-side to a lightweight JPEG Data URL
- * so localStorage remains fast and within mobile quota limits.
+ * يتحقق من نوع الصورة وحجمها ثم يضغطها في المتصفح بصيغة JPEG خفيفة قبل الرفع أو الحفظ.
  */
 export function compressImageToBase64(
   file: File,
@@ -8,8 +17,14 @@ export function compressImageToBase64(
   quality = 0.72
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
-      reject(new Error('يرجى اختيار ملف صورة صالح'));
+    const normalizedType = (file.type || '').toLowerCase();
+    if (!ALLOWED_IMAGE_TYPES.has(normalizedType)) {
+      reject(new Error('يرجى اختيار صورة بصيغة مدعومة (JPG أو PNG أو WebP).'));
+      return;
+    }
+
+    if (file.size > MAX_RAW_IMAGE_BYTES) {
+      reject(new Error('حجم الصورة كبير جداً (الحد الأقصى 10 ميجابايت).'));
       return;
     }
 

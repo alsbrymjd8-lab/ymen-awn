@@ -95,8 +95,8 @@ export function AdminLoginPage() {
             </h1>
             <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
               {isDemoMode
-                ? 'وضع المعاينة المحلي مفعّل (لم تُضبط مفاتيح Supabase بعد)'
-                : 'أدخل بيانات حساب الإدارة المعتمد عبر Supabase Auth'}
+                ? 'وضع المعاينة المحلي مفعّل على هذا الجهاز'
+                : 'أدخل بيانات حساب الإدارة المعتمد للمتابعة'}
             </p>
           </div>
 
@@ -112,7 +112,7 @@ export function AdminLoginPage() {
           {isDemoMode ? (
             <div className="mt-5 space-y-3">
               <div className="rounded-2xl border border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft)] px-3.5 py-2.5 text-center text-[11px] font-bold leading-5 text-[var(--text-primary)]">
-                متاح فقط في وضع المعاينة المحلي قبل ربط Supabase — لا توجد أي كلمة مرور ثابتة داخل الكود.
+                دخول مخصص لبيئة المعاينة المحلية قبل ربط الخادم.
               </div>
               <button
                 type="button"

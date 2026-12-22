@@ -190,7 +190,7 @@ export function CustomerOrderCard({
         setActionError('تعذّر حفظ التقييم حالياً.');
       } else {
         setShowRatingForm(false);
-        setActionSuccess('شكراً لك! تم تسجيل تقييمك بنجاح.');
+        setActionSuccess('شكراً لك، تم تسجيل تقييمك.');
         await onRefresh();
       }
     } catch (err) {
@@ -635,7 +635,7 @@ export function CustomerOrderCard({
         {view.status === 'completed' && (
           <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs leading-6">
             <p className="font-black text-emerald-700 dark:text-emerald-400">
-              تم إتمام الطلب وإغلاقه بنجاح. شكراً لثقتك بمنصة عون!
+              تم إتمام الطلب وإغلاقه. شكراً لثقتك بمنصة عون.
             </p>
             {view.final_price !== null && (
               <p className="mt-1 font-bold text-[var(--text-primary)]">

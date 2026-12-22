@@ -32,6 +32,7 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
   const [apkDownloadUrl, setApkDownloadUrl] = useState(settings.apk_download_url);
 
   const [newPassword, setNewPassword] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
   const [pwMsg, setPwMsg] = useState('');
   const [pwError, setPwError] = useState('');
 
@@ -67,7 +68,7 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
         payment_instructions: walletInstructions.trim(),
         apk_download_url: apkDownloadUrl.trim(),
       });
-      setSavedMsg('تم حفظ الإعدادات وتحديث التطبيق بالكامل بنجاح.');
+      setSavedMsg('تم حفظ الإعدادات.');
       await onRefresh();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذّر حفظ الإعدادات.');
@@ -84,22 +85,25 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
       setPwError('كلمة مرور المدير الجديدة يجب أن تكون 8 خانات على الأقل.');
       return;
     }
+    setPwSaving(true);
     try {
       await dataAdapter.updateOwnPassword(newPassword.trim());
       setNewPassword('');
-      setPwMsg('تم تحديث كلمة مرور المدير بنجاح.');
+      setPwMsg('تم تحديث كلمة مرور المدير.');
     } catch (err) {
       setPwError(err instanceof Error ? err.message : 'تعذّر تغيير كلمة المرور.');
+    } finally {
+      setPwSaving(false);
     }
   };
 
   const handleResetDemo = async () => {
     const confirmed = window.confirm(
-      'هل أنت متأكد من إعادة ضبط البيانات التجريبية في IndexedDB؟'
+      'هل أنت متأكد من إعادة ضبط بيانات المعاينة المحلية؟'
     );
     if (!confirmed) return;
     await resetDemoPreviewState();
-    setSavedMsg('تمت إعادة ضبط البيانات التجريبية بنجاح.');
+    setSavedMsg('تمت إعادة ضبط بيانات المعاينة المحلية.');
     await onRefresh();
   };
 
@@ -242,7 +246,7 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
         <div>
           <label className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[var(--text-secondary)]">
             <Link2 className="h-3.5 w-3.5 text-[var(--brand-accent)]" />
-            <span>رابط تحميل APK (من GitHub Releases)</span>
+            <span>رابط تحميل تطبيق أندرويد (APK)</span>
           </label>
           <input
             type="url"
@@ -292,21 +296,23 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
           />
           <button
             type="submit"
-            className="rounded-2xl bg-[var(--brand-primary)] px-4 py-2.5 text-xs font-black text-white"
+            disabled={pwSaving}
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[var(--brand-primary)] px-4 py-2.5 text-xs font-black text-white transition hover:bg-[var(--brand-primary-hover)] disabled:opacity-60"
           >
-            تحديث كلمة المرور
+            {pwSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <span>تحديث كلمة المرور</span>
           </button>
         </div>
       </form>
 
-      {/* إعادة ضبط البيانات التجريبية في Demo Mode فقط */}
+      {/* إعادة ضبط بيانات المعاينة المحلية */}
       {isDemoMode && (
         <div className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-5 shadow-[var(--shadow-card)]">
           <h3 className="text-sm font-black text-[var(--text-primary)]">
-            إدارة البيانات التجريبية (IndexedDB)
+            إدارة بيانات المعاينة المحلية
           </h3>
           <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
-            يعمل التطبيق حالياً في وضع المعاينة المحلي. يمكنك استعادة البيانات الافتراضية في أي وقت.
+            يعمل التطبيق حالياً بوضع المعاينة المحلي. يمكنك استعادة البيانات الافتراضية في أي وقت.
           </p>
           <button
             type="button"
@@ -314,7 +320,7 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
             className="mt-3 inline-flex items-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-black text-rose-700 dark:text-rose-300"
           >
             <RotateCcw className="h-4 w-4" />
-            <span>إعادة ضبط البيانات التجريبية</span>
+            <span>إعادة ضبط بيانات المعاينة</span>
           </button>
         </div>
       )}

@@ -1,11 +1,11 @@
-# منصة يمن عون (Yemen Awn) - خدمات الأعمال اليدوية والصيانة والمقاولات في اليمن
+# منصة وتطبيق «عون» — خدمات الأعمال اليدوية والصيانة في اليمن
 
-تطبيق ويب متكامل (**Mobile-First PWA**) باللغة العربية (**RTL**) وجاهز للتحويل إلى تطبيق أندرويد (**APK**) عبر **Capacitor**.
+تطبيق ويب عربي (**RTL / PWA**) جاهز للعمل على الويب وعلى أندرويد (**APK**) عبر **Capacitor**.
 
-## المعمارية
-- **الواجهة**: React + Vite + TypeScript + Tailwind CSS + Lucide Icons + React Router.
-- **البيانات المحلية**: يعمل التطبيق بالكامل محلياً عبر `localStorage` مع بيانات تجريبية أولية (5 عمال و3 طلبات).
-- **طبقة البيانات الموحدة**: جميع عمليات القراءة والكتابة معزولة في [`src/services/dataService.ts`](src/services/dataService.ts) لتسهيل الربط مع Supabase لاحقاً دون تعديل مكونات الواجهة.
+## البنية التقنية
+- **الواجهة**: React 19 + Vite + TypeScript + Tailwind CSS + Lucide Icons + React Router.
+- **طبقة البيانات**: محوّل موحّد (`src/services/dataService.ts`) يدعم العمل عبر **Supabase** عند توفر مفاتيح البيئة، ويتحول تلقائياً لوضع المعاينة المحلي (`IndexedDB`) عند غيابها.
+- **البوابات المعزولة**: واجهة العميل، قسم مقدّمي الخدمة (`WorkerShell`)، بوابة المناديب (`AgentShell`)، ولوحة الإدارة (`AdminShell`) مع تقسيم الحزم عبر `React.lazy`.
 
 ## التشغيل المحلي
 ```bash
@@ -13,29 +13,27 @@ npm install
 npm run dev
 ```
 
-## المسارات الرئيسية
-- `/` : الصفحة الرئيسية (الترحيب، الأقسام، خطوات العمل، دعوة انضمام العمال).
-- `/order` : نموذج طلب خدمة سريع بدون اشتراط تسجيل حساب.
-- `/register-worker` : نموذج تسجيل عامل جديد.
-- `/admin` : لوحة تحكم الإدارة (كلمة المرور التجريبية: `admin123`).
+## المسارات الأساسية
+- `/` : واجهة العميل الرئيسية.
+- `/services` : دليل الفئات والمهن والبحث.
+- `/order` : تقديم طلب خدمة جديد.
+- `/my-orders` : متابعة الطلبات وتقييم الخدمة وإرسال سند الدفع.
+- `/register-worker` : انضمام مقدّم خدمة جديد.
+- `/worker/login` و `/worker` : حسابي المهني لمقدّم الخدمة.
+- `/agent/login` و `/agent` : بوابة المناديب الميدانيين (مستقلة).
+- `/admin/login` و `/admin` : لوحة الإدارة (مستقلة).
 
-## تجهيز وبناء تطبيق الأندرويد (Capacitor APK)
+## الفحص والبناء
+```bash
+npm run lint
+npx tsc -b --noEmit
+npm run build
+```
 
-### الخيار الأول: البناء التلقائي عبر GitHub Actions (بدون Android Studio)
-تم إعداد ملف [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml).
-عند رفع المشروع إلى GitHub على فرع `main` أو `master`:
-1. يبني GitHub تطبيق الويب ويشغّل Gradle تلقائياً.
-2. يرفع ملف `yemen-awn.apk` في تبويب **Actions** وفي **Releases (`latest`)**.
-3. انسخ رابط التحميل المباشر من Release (`.../releases/latest/download/yemen-awn.apk`) وضعه في إعدادات المنصة داخل `/admin` وفي `DEFAULT_SETTINGS.apkDownloadUrl` في `src/data/seedData.ts`.
-
-### الخيار الثاني: البناء المحلي عبر Android Studio
-1. بناء ملفات الويب ومزامنة التعديلات مع مشروع الأندرويد:
-   ```bash
-   npm run cap:sync
-   ```
-2. فتح المشروع في Android Studio أو بناء ملف APK:
-   ```bash
-   npm run cap:open
-   # أو لبناء نسخة الإصدار عبر Gradle:
-   npm run android:build-apk
-   ```
+## بناء تطبيق أندرويد (APK)
+- **تلقائياً عبر GitHub Actions**: يبني [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) ملف `awn.apk` ويرفعه ضمن Releases (`latest`).
+- **محلياً**:
+```bash
+npm run cap:sync
+npm run android:build-apk
+```

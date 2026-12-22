@@ -481,7 +481,7 @@ function OrderEditor({
               <option value="">— اختر مقدّم الخدمة —</option>
               {filteredWorkers.map((w) => (
                 <option key={w.id} value={w.id}>
-                  {w.is_available_today ? '🟢 متاح اليوم — ' : '⚪ مشغول — '}
+                  {w.is_available_today ? 'متاح اليوم — ' : 'مشغول — '}
                   {w.full_name} [{w.gender === 'female' ? 'أنثى' : 'ذكر'}] ({w.phone})
                 </option>
               ))}

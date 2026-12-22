@@ -197,7 +197,7 @@ export function HeroSlider() {
                 src="/assets/awn-banner.png"
                 alt="شخصية مقدّم خدمة عون"
                 onError={() => setBannerFailed(true)}
-                className="animate-float-slow hidden h-44 w-36 shrink-0 object-contain drop-shadow-lg sm:block"
+                className="hidden h-44 w-36 shrink-0 object-contain drop-shadow-md sm:block"
               />
             )}
           </div>

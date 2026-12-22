@@ -33,9 +33,9 @@ export function RoleGate({ onSelectRole }: RoleGateProps) {
       aria-label="اختيار الدور"
       className="perspective-stage mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))]"
     >
-      {/* الأعلى: الشعار بحركة طفو خفيفة + اسم «عون» فقط */}
+      {/* الأعلى: الشعار واسم المنصة */}
       <div className="mb-8 flex flex-col items-center gap-3 text-center">
-        <div className="animate-float-slow">
+        <div>
           <Logo size="lg" className="h-16 w-16 shadow-[var(--shadow-float)]" />
         </div>
         <h1 className="text-3xl font-black tracking-tight text-[var(--text-primary)]">

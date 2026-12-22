@@ -1463,7 +1463,7 @@ export function WorkerDashboardPage() {
               </h2>
             </div>
             <p className="mb-3 text-[11px] font-medium leading-5 text-[var(--text-secondary)]">
-              ارفع صوراً حقيقية وواضحة من أعمالك السابقة لجعل ملفك احترافياً ومميزاً أمام فريق عون عند ترشيح الطلبات!
+              ارفع صوراً حقيقية وواضحة من أعمالك السابقة ليبقى ملفك واضحاً وموثّقاً أمام فريق عون عند ترشيح الطلبات.
             </p>
             <input
               ref={workInputRef}

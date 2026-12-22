@@ -24,7 +24,7 @@ export function RegisterWorkerPage() {
             <CheckCircle2 className="h-8 w-8" />
           </div>
           <h1 className="mt-4 text-xl font-black text-[var(--text-primary)]">
-            تم استلام بياناتك ووثائقك بنجاح!
+            تم استلام بياناتك ووثائقك للمراجعة
           </h1>
           <p className="mt-2 text-xs leading-6 text-[var(--text-secondary)] sm:text-sm">
             أهلاً بك يا <strong className="text-[var(--text-primary)]">{fallbackCreated.fullName}</strong>.

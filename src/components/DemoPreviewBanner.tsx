@@ -23,10 +23,10 @@ export function DemoPreviewBanner() {
         <div className="flex min-w-0 items-center gap-2">
           <Info className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
           {collapsed ? (
-            <span className="truncate font-bold">وضع المعاينة التجريبي</span>
+            <span className="truncate font-bold">وضع المعاينة المحلي</span>
           ) : (
             <span className="font-bold leading-5">
-              وضع المعاينة التجريبي — البيانات محفوظة على جهازك فقط (لم يتم ربط Supabase بعد)
+              وضع المعاينة المحلي — تُحفظ البيانات على هذا الجهاز فقط دون اتصال بالخادم
             </span>
           )}
         </div>

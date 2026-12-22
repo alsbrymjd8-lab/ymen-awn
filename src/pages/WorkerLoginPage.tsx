@@ -72,11 +72,18 @@ export function WorkerLoginPage() {
   };
 
   const handleDemoWorkerLogin = async () => {
-    if (!isDemoMode || !dataAdapter.signInDemoRole) return;
+    if (!isDemoMode || !dataAdapter.signInDemoRole || submitting) return;
     setErrorMsg('');
-    await dataAdapter.signInDemoRole('worker');
-    setSelectedRole('worker');
-    navigate('/worker', { replace: true });
+    setSubmitting(true);
+    try {
+      await dataAdapter.signInDemoRole('worker');
+      setSelectedRole('worker');
+      navigate('/worker', { replace: true });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'تعذّر الدخول التجريبي.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleForgotClick = () => {
@@ -126,14 +133,19 @@ export function WorkerLoginPage() {
         {isDemoMode ? (
           <div className="mt-5 space-y-3">
             <div className="rounded-2xl border border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft)] px-3.5 py-2.5 text-center text-[11px] font-bold leading-5 text-[var(--text-primary)]">
-              وضع المعاينة التجريبي: استخدم زر الدخول السريع أدناه لمعاينة حسابي المهني دون الحاجة لمفاتيح Supabase.
+              وضع المعاينة المحلي: استخدم الزر أدناه للدخول بحساب مقدّم خدمة تجريبي.
             </div>
             <button
               type="button"
+              disabled={submitting}
               onClick={() => void handleDemoWorkerLogin()}
-              className="w-full rounded-2xl bg-[var(--brand-primary)] px-5 py-3.5 text-sm font-black text-white shadow-xs transition hover:bg-[var(--brand-primary-hover)]"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--brand-primary)] px-5 py-3.5 text-sm font-black text-white shadow-xs transition hover:bg-[var(--brand-primary-hover)] disabled:opacity-60"
             >
-              دخول معاينة: مقدّم خدمة تجريبي
+              {submitting ? (
+                <Loader2 className="h-4.5 w-4.5 animate-spin" />
+              ) : (
+                <span>دخول معاينة: مقدّم خدمة تجريبي</span>
+              )}
             </button>
           </div>
         ) : (
@@ -253,7 +265,7 @@ export function WorkerLoginPage() {
               </button>
             </div>
             <p className="mt-1.5 text-xs leading-5 text-[var(--text-secondary)]">
-              أدخل رقم جوالك المسجّل لدى عون لتجهيز رسالة واتساب فورية لإدارة المنصة:
+              أدخل رقم جوالك المسجّل لدى عون لتجهيز رسالة واتساب لإدارة المنصة:
             </p>
             <form onSubmit={handleForgotModalSubmit} className="mt-4 space-y-3">
               <input
