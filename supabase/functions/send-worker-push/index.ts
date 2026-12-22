@@ -1,27 +1,52 @@
 // Supabase Edge Function: send-worker-push
-// الغرض: إرسال إشعار FCM للعمال عبر Firebase Cloud Messaging HTTP v1 API.
+// الغرض: إرسال إشعار FCM لمقدّم خدمة واحد أو مجموعة (Batch) عبر Firebase Cloud Messaging HTTP v1 API
+// مع تنظيف الرموز المنتهية (UNREGISTERED / 404) تلقائياً من workers.fcm_tokens.
 // الأسرار المطلوبة في Supabase Secrets:
 //   - FIREBASE_PROJECT_ID
 //   - FIREBASE_CLIENT_EMAIL
 //   - FIREBASE_PRIVATE_KEY (مع استبدال \n بأسطر فعلية)
+//   - ALLOWED_ORIGINS (اختياري: قائمة نطاقات مفصولة بفاصلة)
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://localhost',
+  'capacitor://localhost',
+  'http://localhost:5173',
+  'http://localhost:4173',
+];
+
+function getCorsHeaders(req: Request): Record<string, string> {
+  const configured = (Deno.env.get('ALLOWED_ORIGINS') ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const allowList = configured.length > 0 ? configured : DEFAULT_ALLOWED_ORIGINS;
+  const origin = req.headers.get('Origin') ?? '';
+  const allowOrigin = origin && allowList.includes(origin) ? origin : allowList[0];
+
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin',
+  };
+}
 
 interface PushRequestBody {
-  worker_id: string;
+  worker_id?: string;
+  worker_ids?: string[];
   title: string;
   body: string;
   order_id?: string | null;
   data?: Record<string, string>;
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  corsHeaders: Record<string, string> = {}
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
@@ -94,13 +119,21 @@ async function getFirebaseAccessToken(clientEmail: string, privateKeyPem: string
   return tokenJson.access_token;
 }
 
+function isUnregisteredFcmResponse(status: number, bodyText: string): boolean {
+  if (status === 404) return true;
+  return bodyText.includes('UNREGISTERED') || bodyText.includes('NOT_FOUND');
+}
+
 Deno.serve(async (req: Request) => {
+  const corsHeaders = getCorsHeaders(req);
+  const respond = (body: unknown, status = 200) => jsonResponse(body, status, corsHeaders);
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   if (req.method !== 'POST') {
-    return jsonResponse({ ok: false, message: 'Method not allowed' }, 405);
+    return respond({ ok: false, message: 'Method not allowed' }, 405);
   }
 
   try {
@@ -113,12 +146,12 @@ Deno.serve(async (req: Request) => {
     const firebasePrivateKey = Deno.env.get('FIREBASE_PRIVATE_KEY');
 
     if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
-      return jsonResponse({ ok: false, message: 'Missing Supabase server secrets.' }, 500);
+      return respond({ ok: false, message: 'Missing Supabase server secrets.' }, 500);
     }
 
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return jsonResponse({ ok: false, message: 'Unauthorized.' }, 401);
+      return respond({ ok: false, message: 'Unauthorized.' }, 401);
     }
 
     const callerClient = createClient(supabaseUrl, supabaseAnonKey, {
@@ -126,7 +159,7 @@ Deno.serve(async (req: Request) => {
     });
     const { data: userData, error: userErr } = await callerClient.auth.getUser();
     if (userErr || !userData?.user) {
-      return jsonResponse({ ok: false, message: 'Unauthorized.' }, 401);
+      return respond({ ok: false, message: 'Unauthorized.' }, 401);
     }
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey, {
@@ -140,31 +173,55 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
 
     if (!callerProfile || callerProfile.role !== 'admin' || !callerProfile.is_active) {
-      return jsonResponse({ ok: false, message: 'Forbidden: admin access required.' }, 403);
+      return respond({ ok: false, message: 'Forbidden: admin access required.' }, 403);
     }
 
     const payload = (await req.json()) as PushRequestBody;
-    if (!payload.worker_id || !payload.title || !payload.body) {
-      return jsonResponse({ ok: false, message: 'worker_id, title, and body are required.' }, 400);
+    const targetIds = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(payload.worker_ids) ? payload.worker_ids : []),
+          ...(payload.worker_id ? [payload.worker_id] : []),
+        ].filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      )
+    );
+
+    if (targetIds.length === 0 || !payload.title || !payload.body) {
+      return respond(
+        { ok: false, message: 'worker_id/worker_ids, title, and body are required.' },
+        400
+      );
     }
 
-    const { data: worker, error: workerErr } = await adminClient
+    const { data: workers, error: workerErr } = await adminClient
       .from('workers')
       .select('id, fcm_tokens')
-      .eq('id', payload.worker_id)
-      .maybeSingle();
+      .in('id', targetIds);
 
-    if (workerErr || !worker) {
-      return jsonResponse({ ok: false, message: 'Worker not found.' }, 404);
+    if (workerErr || !workers || workers.length === 0) {
+      return respond({ ok: false, message: 'Worker(s) not found.' }, 404);
     }
 
-    const tokens = Array.isArray(worker.fcm_tokens) ? worker.fcm_tokens.filter(Boolean) : [];
-    if (tokens.length === 0) {
-      return jsonResponse({ ok: true, sent: 0, message: 'No FCM tokens registered for this worker.' });
+    const targets = workers.map((w) => ({
+      id: w.id as string,
+      tokens: Array.isArray(w.fcm_tokens)
+        ? (w.fcm_tokens as string[]).filter((t) => typeof t === 'string' && t.length > 0)
+        : [],
+    }));
+    const totalTokens = targets.reduce((acc, t) => acc + t.tokens.length, 0);
+
+    if (totalTokens === 0) {
+      return respond({
+        ok: true,
+        sent: 0,
+        total: 0,
+        pruned: 0,
+        message: 'No FCM tokens registered for the selected worker(s).',
+      });
     }
 
     if (!firebaseProjectId || !firebaseClientEmail || !firebasePrivateKey) {
-      return jsonResponse(
+      return respond(
         {
           ok: false,
           configured: false,
@@ -177,43 +234,71 @@ Deno.serve(async (req: Request) => {
     const accessToken = await getFirebaseAccessToken(firebaseClientEmail, firebasePrivateKey);
     const endpoint = `https://fcm.googleapis.com/v1/projects/${firebaseProjectId}/messages:send`;
 
-    const results = await Promise.all(
-      tokens.map(async (token) => {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            message: {
-              token,
-              notification: {
-                title: payload.title,
-                body: payload.body,
+    let sent = 0;
+    let pruned = 0;
+
+    await Promise.all(
+      targets.map(async (workerTarget) => {
+        if (workerTarget.tokens.length === 0) return;
+
+        const deadTokens = new Set<string>();
+        await Promise.all(
+          workerTarget.tokens.map(async (token) => {
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
               },
-              data: {
-                ...(payload.order_id ? { order_id: payload.order_id } : {}),
-                ...(payload.data ?? {}),
-              },
-              android: {
-                priority: 'high',
-                notification: {
-                  channel_id: 'awn_orders',
-                  sound: 'default',
+              body: JSON.stringify({
+                message: {
+                  token,
+                  notification: {
+                    title: payload.title,
+                    body: payload.body,
+                  },
+                  data: {
+                    ...(payload.order_id ? { order_id: payload.order_id } : {}),
+                    ...(payload.data ?? {}),
+                  },
+                  android: {
+                    priority: 'high',
+                    notification: {
+                      channel_id: 'awn_orders',
+                      sound: 'default',
+                    },
+                  },
                 },
-              },
-            },
-          }),
-        });
-        return { token, ok: res.ok, status: res.status };
+              }),
+            });
+
+            if (res.ok) {
+              sent += 1;
+              return;
+            }
+            const errBody = await res.text().catch(() => '');
+            if (isUnregisteredFcmResponse(res.status, errBody)) {
+              deadTokens.add(token);
+            }
+          })
+        );
+
+        if (deadTokens.size > 0) {
+          const remaining = workerTarget.tokens.filter((t) => !deadTokens.has(t));
+          const { error: pruneErr } = await adminClient
+            .from('workers')
+            .update({ fcm_tokens: remaining })
+            .eq('id', workerTarget.id);
+          if (!pruneErr) {
+            pruned += deadTokens.size;
+          }
+        }
       })
     );
 
-    const sent = results.filter((r) => r.ok).length;
-    return jsonResponse({ ok: true, sent, total: tokens.length, results });
+    return respond({ ok: true, sent, total: totalTokens, pruned });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unexpected push error.';
-    return jsonResponse({ ok: false, message }, 500);
+    return respond({ ok: false, message }, 500);
   }
 });

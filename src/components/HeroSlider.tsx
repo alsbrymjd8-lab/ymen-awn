@@ -194,7 +194,7 @@ export function HeroSlider() {
 
             {slide.showBanner && !bannerFailed && (
               <img
-                src="/assets/awn-banner.png"
+                src="/assets/awn-banner.webp"
                 alt="شخصية مقدّم خدمة عون"
                 onError={() => setBannerFailed(true)}
                 className="hidden h-44 w-36 shrink-0 object-contain drop-shadow-md sm:block"

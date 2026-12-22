@@ -1,292 +1,147 @@
 import { isDemoMode, isSupabaseConfigured } from '../lib/supabase';
-import { DEFAULT_SETTINGS, SEED_ORDERS, SEED_WORKERS } from '../data/seedData';
-import type {
-  CreateOrderInput,
-  CreateWorkerInput,
-  DataAdapter,
-  OrderStatus,
-  PlatformSettings,
-  ServiceOrder,
-  Worker,
-  WorkerStatus,
-} from '../types';
-import { normalizeYemeniPhone } from '../utils/phone';
-import { demoAdapter } from './demoAdapter';
+import type { DataAdapter } from '../types';
 import { supabaseAdapter } from './supabaseAdapter';
 
+type DemoAdapterWithReset = DataAdapter & { resetAllDemoData: () => Promise<void> };
+
+let demoAdapterPromise: Promise<DemoAdapterWithReset> | null = null;
+
+function loadDemoAdapter(): Promise<DemoAdapterWithReset> {
+  if (!demoAdapterPromise) {
+    demoAdapterPromise = import('./demoAdapter').then((m) => m.demoAdapter);
+  }
+  return demoAdapterPromise;
+}
+
 /**
- * Active v2.0 Data Adapter.
- * Automatically uses Supabase when VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY are valid,
- * and falls back safely to the IndexedDB-backed Demo Preview Adapter otherwise.
+ * محوّل معاينة كسول (Dynamic Import) حتى لا تُحمَّل ملفات demoAdapter و demoSeed و demoDb
+ * ضمن الحزمة الرئيسية للعميل في وضع الإنتاج.
+ */
+function createLazyDemoAdapter(): DataAdapter {
+  const lazyCall =
+    <K extends keyof DataAdapter>(method: K) =>
+    async (...args: unknown[]) => {
+      const adapter = await loadDemoAdapter();
+      const fn = adapter[method] as (...fnArgs: unknown[]) => unknown;
+      return fn.apply(adapter, args);
+    };
+
+  return {
+    mode: 'demo',
+    getSession: lazyCall('getSession') as DataAdapter['getSession'],
+    signInWithIdentifier: lazyCall('signInWithIdentifier') as DataAdapter['signInWithIdentifier'],
+    signInDemoRole: lazyCall('signInDemoRole') as DataAdapter['signInDemoRole'],
+    signOut: lazyCall('signOut') as DataAdapter['signOut'],
+    onAuthStateChange(callback) {
+      let active = true;
+      let unsub: (() => void) | null = null;
+      void loadDemoAdapter().then((adapter) => {
+        if (!active) return;
+        unsub = adapter.onAuthStateChange(callback);
+      });
+      return () => {
+        active = false;
+        if (unsub) unsub();
+      };
+    },
+
+    getGovernorates: lazyCall('getGovernorates') as DataAdapter['getGovernorates'],
+    getDistricts: lazyCall('getDistricts') as DataAdapter['getDistricts'],
+    getTradeCategories: lazyCall('getTradeCategories') as DataAdapter['getTradeCategories'],
+    getTrades: lazyCall('getTrades') as DataAdapter['getTrades'],
+    getSettings: lazyCall('getSettings') as DataAdapter['getSettings'],
+    updateSettings: lazyCall('updateSettings') as DataAdapter['updateSettings'],
+
+    createOrder: lazyCall('createOrder') as DataAdapter['createOrder'],
+    getOrderForCustomer: lazyCall('getOrderForCustomer') as DataAdapter['getOrderForCustomer'],
+    acceptQuoteAndSubmitPayment: lazyCall(
+      'acceptQuoteAndSubmitPayment'
+    ) as DataAdapter['acceptQuoteAndSubmitPayment'],
+    rejectQuoteOrCancelBeforePayment: lazyCall(
+      'rejectQuoteOrCancelBeforePayment'
+    ) as DataAdapter['rejectQuoteOrCancelBeforePayment'],
+    submitCustomerCompletionAndRating: lazyCall(
+      'submitCustomerCompletionAndRating'
+    ) as DataAdapter['submitCustomerCompletionAndRating'],
+
+    registerWorker: lazyCall('registerWorker') as DataAdapter['registerWorker'],
+    getAgentRegisteredWorkers: lazyCall(
+      'getAgentRegisteredWorkers'
+    ) as DataAdapter['getAgentRegisteredWorkers'],
+    agentResubmitWorkerDocs: lazyCall(
+      'agentResubmitWorkerDocs'
+    ) as DataAdapter['agentResubmitWorkerDocs'],
+    getWorkerDashboardData: lazyCall(
+      'getWorkerDashboardData'
+    ) as DataAdapter['getWorkerDashboardData'],
+    updateWorkerOwnProfile: lazyCall(
+      'updateWorkerOwnProfile'
+    ) as DataAdapter['updateWorkerOwnProfile'],
+    uploadWorkerAvatar: lazyCall('uploadWorkerAvatar') as DataAdapter['uploadWorkerAvatar'],
+    uploadWorkerWorkPhoto: lazyCall('uploadWorkerWorkPhoto') as DataAdapter['uploadWorkerWorkPhoto'],
+    workerMarkOrderDone: lazyCall('workerMarkOrderDone') as DataAdapter['workerMarkOrderDone'],
+    markNotificationRead: lazyCall('markNotificationRead') as DataAdapter['markNotificationRead'],
+    subscribeToWorkerNotifications(workerId, onNotification) {
+      let active = true;
+      let unsub: (() => void) | null = null;
+      void loadDemoAdapter().then((adapter) => {
+        if (!active) return;
+        unsub = adapter.subscribeToWorkerNotifications(workerId, onNotification);
+      });
+      return () => {
+        active = false;
+        if (unsub) unsub();
+      };
+    },
+
+    listAllWorkers: lazyCall('listAllWorkers') as DataAdapter['listAllWorkers'],
+    adminUpdateWorker: lazyCall('adminUpdateWorker') as DataAdapter['adminUpdateWorker'],
+    adminGetWorkerDashboardPreview: lazyCall(
+      'adminGetWorkerDashboardPreview'
+    ) as DataAdapter['adminGetWorkerDashboardPreview'],
+    adminUpdateWorkerProfile: lazyCall(
+      'adminUpdateWorkerProfile'
+    ) as DataAdapter['adminUpdateWorkerProfile'],
+    changeOwnPasswordWithCurrent: lazyCall(
+      'changeOwnPasswordWithCurrent'
+    ) as DataAdapter['changeOwnPasswordWithCurrent'],
+    listAllOrders: lazyCall('listAllOrders') as DataAdapter['listAllOrders'],
+    adminUpdateOrder: lazyCall('adminUpdateOrder') as DataAdapter['adminUpdateOrder'],
+    listProfiles: lazyCall('listProfiles') as DataAdapter['listProfiles'],
+    adminManageUser: lazyCall('adminManageUser') as DataAdapter['adminManageUser'],
+    createNotification: lazyCall('createNotification') as DataAdapter['createNotification'],
+    createNotificationsBulk: lazyCall(
+      'createNotificationsBulk'
+    ) as DataAdapter['createNotificationsBulk'],
+    sendWorkerPush: lazyCall('sendWorkerPush') as DataAdapter['sendWorkerPush'],
+    sendWorkersPushBatch: lazyCall('sendWorkersPushBatch') as DataAdapter['sendWorkersPushBatch'],
+    updateOwnPassword: lazyCall('updateOwnPassword') as DataAdapter['updateOwnPassword'],
+
+    upsertGovernorate: lazyCall('upsertGovernorate') as DataAdapter['upsertGovernorate'],
+    upsertDistrict: lazyCall('upsertDistrict') as DataAdapter['upsertDistrict'],
+    upsertTradeCategory: lazyCall('upsertTradeCategory') as DataAdapter['upsertTradeCategory'],
+    deleteTradeCategory: lazyCall('deleteTradeCategory') as DataAdapter['deleteTradeCategory'],
+    upsertTrade: lazyCall('upsertTrade') as DataAdapter['upsertTrade'],
+
+    getSignedFileUrl: lazyCall('getSignedFileUrl') as DataAdapter['getSignedFileUrl'],
+  };
+}
+
+/**
+ * محوّل البيانات الموحّد لمنصة عون 2.0.
+ * يستخدم Supabase تلقائياً عند توفر المفاتيح، وإلا يحمّل محوّل المعاينة المحلي عبر Dynamic import فقط.
  */
 export const dataAdapter: DataAdapter = isSupabaseConfigured
   ? supabaseAdapter
-  : demoAdapter;
+  : createLazyDemoAdapter();
 
 export { isDemoMode, isSupabaseConfigured };
 
 /**
- * Resets demo IndexedDB state. Only callable when running in Demo Preview Mode.
+ * إعادة ضبط بيانات المعاينة المحلية (تعمل في وضع المعاينة المحلي فقط).
  */
 export async function resetDemoPreviewState(): Promise<void> {
   if (!isDemoMode) return;
-  await demoAdapter.resetAllDemoData();
+  const adapter = await loadDemoAdapter();
+  await adapter.resetAllDemoData();
 }
-
-// ============================================================================
-// @deprecated v1 Legacy Compatibility Layer
-// Kept temporarily so existing Phase-0 UI pages remain buildable until Phase 2.
-// Note: No hardcoded admin password exists anywhere in this module.
-// ============================================================================
-
-const STORAGE_KEYS = {
-  INITIALIZED: 'awn_initialized_v1',
-  ORDERS: 'awn_orders_v1',
-  WORKERS: 'awn_workers_v1',
-  SETTINGS: 'awn_settings_v1',
-  DEMO_ROLE: 'awn_demo_session_role_v2',
-} as const;
-
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJson<T>(key: string, value: T): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Avoid crashing if localStorage quota is exhausted in legacy screens.
-  }
-}
-
-function ensureSeeded(): void {
-  if (localStorage.getItem(STORAGE_KEYS.INITIALIZED)) {
-    return;
-  }
-  writeJson(STORAGE_KEYS.WORKERS, SEED_WORKERS);
-  writeJson(STORAGE_KEYS.ORDERS, SEED_ORDERS);
-  writeJson(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
-  try {
-    localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function generateOrderId(existingOrders: ServiceOrder[]): string {
-  const maxNum = existingOrders.reduce((max, order) => {
-    const match = order.id.match(/AWN-(\d+)/);
-    const num = match ? Number(match[1]) : 1000;
-    return num > max ? num : max;
-  }, 1000);
-  return `AWN-${maxNum + 1}`;
-}
-
-function generateWorkerId(existingWorkers: Worker[]): string {
-  const maxNum = existingWorkers.reduce((max, worker) => {
-    const match = worker.id.match(/WRK-(\d+)/);
-    const num = match ? Number(match[1]) : 100;
-    return num > max ? num : max;
-  }, 100);
-  return `WRK-${maxNum + 1}`;
-}
-
-/** @deprecated Use `dataAdapter` for all v2.0 operations. */
-export const dataService = {
-  adapter: dataAdapter,
-  isDemoMode,
-
-  // ---------------- Orders ----------------
-  getOrders(): ServiceOrder[] {
-    ensureSeeded();
-    const orders = readJson<ServiceOrder[]>(STORAGE_KEYS.ORDERS, []);
-    return [...orders].sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
-  },
-
-  createOrder(input: CreateOrderInput): ServiceOrder {
-    ensureSeeded();
-    const orders = readJson<ServiceOrder[]>(STORAGE_KEYS.ORDERS, []);
-    const newOrder: ServiceOrder = {
-      id: generateOrderId(orders),
-      profession: input.profession,
-      location: input.location.trim(),
-      description: input.description.trim(),
-      image: input.image,
-      preferredTime: input.preferredTime,
-      customerName: input.customerName.trim(),
-      customerWhatsapp: normalizeYemeniPhone(input.customerWhatsapp),
-      status: 'new',
-      commissionPaid: false,
-      createdAt: new Date().toISOString(),
-    };
-    writeJson(STORAGE_KEYS.ORDERS, [newOrder, ...orders]);
-    return newOrder;
-  },
-
-  updateOrder(
-    orderId: string,
-    patch: Partial<
-      Pick<
-        ServiceOrder,
-        'status' | 'assignedWorkerId' | 'commissionAmount' | 'commissionPaid'
-      >
-    >
-  ): ServiceOrder | null {
-    ensureSeeded();
-    const orders = readJson<ServiceOrder[]>(STORAGE_KEYS.ORDERS, []);
-    let updated: ServiceOrder | null = null;
-    const nextOrders = orders.map((order) => {
-      if (order.id !== orderId) return order;
-      updated = { ...order, ...patch };
-      return updated;
-    });
-    if (updated) {
-      writeJson(STORAGE_KEYS.ORDERS, nextOrders);
-    }
-    return updated;
-  },
-
-  assignWorkerToOrder(orderId: string, workerId: string): ServiceOrder | null {
-    return this.updateOrder(orderId, {
-      assignedWorkerId: workerId || undefined,
-      status: workerId ? 'assigned' : 'new',
-    });
-  },
-
-  updateOrderStatus(orderId: string, status: OrderStatus): ServiceOrder | null {
-    return this.updateOrder(orderId, { status });
-  },
-
-  // ---------------- Workers ----------------
-  getWorkers(): Worker[] {
-    ensureSeeded();
-    const workers = readJson<Worker[]>(STORAGE_KEYS.WORKERS, []);
-    return [...workers].sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
-  },
-
-  getVerifiedWorkers(): Worker[] {
-    return this.getWorkers().filter((w) => w.status === 'verified');
-  },
-
-  createWorker(input: CreateWorkerInput): Worker {
-    ensureSeeded();
-    const workers = readJson<Worker[]>(STORAGE_KEYS.WORKERS, []);
-    const newWorker: Worker = {
-      id: generateWorkerId(workers),
-      fullName: input.fullName.trim(),
-      profession: input.profession,
-      extraSkills: input.extraSkills?.trim() || undefined,
-      experienceYears: Number.isFinite(input.experienceYears)
-        ? Math.max(0, input.experienceYears)
-        : 0,
-      location: input.location.trim(),
-      whatsapp: normalizeYemeniPhone(input.whatsapp),
-      idCardImage: input.idCardImage,
-      portfolioImages: input.portfolioImages.slice(0, 3),
-      status: 'pending',
-      internalRating: 0,
-      createdAt: new Date().toISOString(),
-    };
-    writeJson(STORAGE_KEYS.WORKERS, [newWorker, ...workers]);
-    return newWorker;
-  },
-
-  updateWorker(
-    workerId: string,
-    patch: Partial<Pick<Worker, 'status' | 'internalNotes' | 'internalRating'>>
-  ): Worker | null {
-    ensureSeeded();
-    const workers = readJson<Worker[]>(STORAGE_KEYS.WORKERS, []);
-    let updated: Worker | null = null;
-    const nextWorkers = workers.map((worker) => {
-      if (worker.id !== workerId) return worker;
-      updated = { ...worker, ...patch };
-      return updated;
-    });
-    if (updated) {
-      writeJson(STORAGE_KEYS.WORKERS, nextWorkers);
-    }
-    return updated;
-  },
-
-  updateWorkerStatus(workerId: string, status: WorkerStatus): Worker | null {
-    return this.updateWorker(workerId, { status });
-  },
-
-  // ---------------- Settings ----------------
-  getSettings(): PlatformSettings {
-    ensureSeeded();
-    const stored = readJson<Partial<PlatformSettings>>(
-      STORAGE_KEYS.SETTINGS,
-      DEFAULT_SETTINGS
-    );
-    return {
-      adminWhatsapp: stored.adminWhatsapp || DEFAULT_SETTINGS.adminWhatsapp,
-      apkDownloadUrl:
-        stored.apkDownloadUrl !== undefined
-          ? stored.apkDownloadUrl
-          : DEFAULT_SETTINGS.apkDownloadUrl,
-    };
-  },
-
-  updateSettings(patch: Partial<PlatformSettings>): PlatformSettings {
-    ensureSeeded();
-    const current = this.getSettings();
-    const next: PlatformSettings = {
-      adminWhatsapp: patch.adminWhatsapp
-        ? normalizeYemeniPhone(patch.adminWhatsapp)
-        : current.adminWhatsapp,
-      apkDownloadUrl:
-        patch.apkDownloadUrl !== undefined
-          ? patch.apkDownloadUrl.trim()
-          : current.apkDownloadUrl,
-    };
-    writeJson(STORAGE_KEYS.SETTINGS, next);
-    window.dispatchEvent(new CustomEvent('awn-settings-updated', { detail: next }));
-    return next;
-  },
-
-  // ---------------- Demo Session Helpers ----------------
-  isAdminAuthenticated(): boolean {
-    if (!isDemoMode) return false;
-    return sessionStorage.getItem(STORAGE_KEYS.DEMO_ROLE) === 'admin';
-  },
-
-  enterDemoAdmin(): boolean {
-    if (!isDemoMode) return false;
-    sessionStorage.setItem(STORAGE_KEYS.DEMO_ROLE, 'admin');
-    return true;
-  },
-
-  logoutAdmin(): void {
-    sessionStorage.removeItem(STORAGE_KEYS.DEMO_ROLE);
-    void dataAdapter.signOut();
-  },
-
-  // ---------------- Demo Reset ----------------
-  resetDemoData(): void {
-    if (!isDemoMode) return;
-    writeJson(STORAGE_KEYS.WORKERS, SEED_WORKERS);
-    writeJson(STORAGE_KEYS.ORDERS, SEED_ORDERS);
-    writeJson(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
-    try {
-      localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
-    } catch {
-      // ignore
-    }
-    void demoAdapter.resetAllDemoData();
-    window.dispatchEvent(
-      new CustomEvent('awn-settings-updated', { detail: DEFAULT_SETTINGS })
-    );
-  },
-};

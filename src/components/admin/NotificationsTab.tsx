@@ -61,22 +61,21 @@ export function NotificationsTab({
 
     setBusy(true);
     try {
-      let pushNote = '';
-      for (const worker of targetWorkers) {
-        await dataAdapter.createNotification({
-          worker_id: worker.id,
-          order_id: targetMode === 'single' && selectedOrderId ? selectedOrderId : null,
-          title: title.trim(),
-          body: body.trim(),
-        });
-        const pushRes = await dataAdapter.sendWorkerPush({
-          worker_id: worker.id,
-          order_id: targetMode === 'single' && selectedOrderId ? selectedOrderId : null,
-          title: title.trim(),
-          body: body.trim(),
-        });
-        if (pushRes.message) pushNote = pushRes.message;
-      }
+      const workerIds = targetWorkers.map((w) => w.id);
+      const orderId = targetMode === 'single' && selectedOrderId ? selectedOrderId : null;
+      await dataAdapter.createNotificationsBulk({
+        worker_ids: workerIds,
+        order_id: orderId,
+        title: title.trim(),
+        body: body.trim(),
+      });
+      const pushRes = await dataAdapter.sendWorkersPushBatch({
+        worker_ids: workerIds,
+        order_id: orderId,
+        title: title.trim(),
+        body: body.trim(),
+      });
+      const pushNote = pushRes.message ?? '';
 
       setStatusMsg(
         `تم إرسال الإشعار إلى ${targetWorkers.length} مقدّم خدمة داخل التطبيق.${

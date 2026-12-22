@@ -54,6 +54,12 @@ supabase functions deploy send-worker-push
 ```
 *(مفاتيح `SUPABASE_URL` و`SUPABASE_ANON_KEY` و`SUPABASE_SERVICE_ROLE_KEY` تُحقن تلقائياً داخل بيئة الدوال في Supabase).*
 
+### ضبط النطاقات المسموح بها (`ALLOWED_ORIGINS`) لدوال الحافة
+يُنصح بضبط `ALLOWED_ORIGINS` كسر على الخادم (قائمة مفصولة بفاصلة):
+```bash
+supabase secrets set ALLOWED_ORIGINS="https://your-domain.pages.dev,https://localhost,capacitor://localhost"
+```
+
 ## 7) التحقق النهائي
 عند إعادة تشغيل `npm run build` بوجود المفاتيح الصحيحة:
 - يختفي شريط **وضع المعاينة التجريبي** تلقائياً.

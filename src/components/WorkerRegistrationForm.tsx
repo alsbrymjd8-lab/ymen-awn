@@ -24,10 +24,11 @@ import type {
   WorkerIdDocType,
 } from '../types';
 import { canonicalYemeniPhone, isValidCanonicalYemeniPhone } from '../utils/authIdentity';
+import { MAX_WORKER_BIO_LENGTH } from '../utils/constants';
 import { compressImageToBase64 } from '../utils/image';
 
 const MAX_WORK_PHOTOS = 6;
-const MAX_BIO_LENGTH = 250;
+const MAX_BIO_LENGTH = MAX_WORKER_BIO_LENGTH;
 
 interface WorkerRegistrationFormProps {
   mode: 'self' | 'agent';

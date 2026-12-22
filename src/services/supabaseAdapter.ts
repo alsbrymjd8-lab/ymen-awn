@@ -38,6 +38,7 @@ import {
   normalizeUsername,
   resolveAuthEmail,
 } from '../utils/authIdentity';
+import { MAX_WORKER_BIO_LENGTH } from '../utils/constants';
 
 const INACTIVE_ACCOUNT_MSG = 'هذا الحساب موقوف حالياً، يرجى التواصل مع إدارة عون.';
 const PROFILE_SELECT_COLS =
@@ -411,10 +412,14 @@ export const supabaseAdapter: DataAdapter = {
     trackingToken: string | null,
     phone: string
   ): Promise<CustomerOrderTrackingView | null> {
+    const cleanToken = trackingToken?.trim() ?? '';
+    if (!cleanToken) {
+      return null;
+    }
     const client = requireSupabase();
     const { data, error } = await client.rpc('get_order_for_customer', {
       p_order_code: orderCode.trim().toUpperCase(),
-      p_tracking_token: trackingToken?.trim() || null,
+      p_tracking_token: cleanToken,
       p_phone: canonicalYemeniPhone(phone),
     });
     if (error) throw new Error(error.message);
@@ -508,8 +513,50 @@ export const supabaseAdapter: DataAdapter = {
       agentFolderPrefix = `agent-uploads/${agentUid}`;
     }
 
-    // Optional self-signup account creation when password is supplied (no SMS/OTP).
-    // Agents NEVER create or set passwords for workers.
+    // 1) التحقق المسبق من توفر رقم الهاتف قبل رفع الصور أو إنشاء حساب auth.users لتجنّب الحسابات اليتيمة
+    if (!isAgentRegistration) {
+      try {
+        const { data: available, error: checkErr } = await client.rpc(
+          'check_worker_phone_available',
+          { p_phone: normalizedPhone }
+        );
+        if (!checkErr && available === false) {
+          throw new Error('رقم الهاتف مسجّل مسبقاً لدى عون. يمكنك تسجيل الدخول بحسابك أو التواصل مع الدعم.');
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('مسجّل مسبقاً')) {
+          throw err;
+        }
+        // استمرار آمن إذا لم تُنفَّذ دالة الفحص على قاعدة أقدم
+      }
+    }
+
+    // 2) رفع جميع الصور والوثائق قبل إنشاء حساب auth.users حتى لا يبقى حساب عالقاً إذا انقطع الإنترنت
+    const frontFolder = agentFolderPrefix ? `${agentFolderPrefix}/id-front` : 'id-front';
+    const backFolder = agentFolderPrefix ? `${agentFolderPrefix}/id-back` : 'id-back';
+    const workFolder = agentFolderPrefix ? `${agentFolderPrefix}/work-photos` : 'work-photos';
+
+    const idFrontPath = await uploadToPrivateBucket(
+      'worker-docs',
+      frontFolder,
+      input.id_front_file
+    );
+    const idBackPath = await uploadToPrivateBucket(
+      'worker-docs',
+      backFolder,
+      input.id_back_file
+    );
+    const avatarPath = isAgentRegistration
+      ? null
+      : await uploadToPrivateBucket('worker-docs', 'avatars', input.avatar_file);
+
+    const workPhotoPaths: string[] = [];
+    for (const item of (input.work_photo_files ?? []).slice(0, 6)) {
+      const path = await uploadToPrivateBucket('worker-docs', workFolder, item);
+      if (path) workPhotoPaths.push(path);
+    }
+
+    // 3) إنشاء حساب الدخول الاختياري (للتسجيل الذاتي فقط — المندوب لا يُنشئ كلمة سر أبداً)
     let authUserId: string | null = null;
     let autoSignedIn = false;
     if (input.password && input.password.trim().length >= 6 && !isAgentRegistration) {
@@ -542,30 +589,6 @@ export const supabaseAdapter: DataAdapter = {
       }
     }
 
-    const frontFolder = agentFolderPrefix ? `${agentFolderPrefix}/id-front` : 'id-front';
-    const backFolder = agentFolderPrefix ? `${agentFolderPrefix}/id-back` : 'id-back';
-    const workFolder = agentFolderPrefix ? `${agentFolderPrefix}/work-photos` : 'work-photos';
-
-    const idFrontPath = await uploadToPrivateBucket(
-      'worker-docs',
-      frontFolder,
-      input.id_front_file
-    );
-    const idBackPath = await uploadToPrivateBucket(
-      'worker-docs',
-      backFolder,
-      input.id_back_file
-    );
-    const avatarPath = isAgentRegistration
-      ? null
-      : await uploadToPrivateBucket('worker-docs', 'avatars', input.avatar_file);
-
-    const workPhotoPaths: string[] = [];
-    for (const item of (input.work_photo_files ?? []).slice(0, 6)) {
-      const path = await uploadToPrivateBucket('worker-docs', workFolder, item);
-      if (path) workPhotoPaths.push(path);
-    }
-
     const clientWorkerId = randomPathSegment();
     const insertPayload = {
       ...(isAgentRegistration ? { id: clientWorkerId } : {}),
@@ -588,7 +611,7 @@ export const supabaseAdapter: DataAdapter = {
       id_front_path: idFrontPath ?? '',
       id_back_path: idBackPath,
       avatar_path: avatarPath,
-      bio: isAgentRegistration ? null : input.bio?.trim().slice(0, 250) || null,
+      bio: isAgentRegistration ? null : input.bio?.trim().slice(0, MAX_WORKER_BIO_LENGTH) || null,
       work_photo_paths: workPhotoPaths,
       status: 'pending_review',
       registered_by_agent_id: input.registered_by_agent_id ?? null,
@@ -608,7 +631,15 @@ export const supabaseAdapter: DataAdapter = {
       .select('id, status')
       .single();
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (authUserId) {
+        await client.auth.signOut().catch(() => {});
+      }
+      if (error.code === '23505') {
+        throw new Error('رقم الهاتف مسجّل مسبقاً لدى عون. يمكنك تسجيل الدخول بحسابك أو التواصل مع الدعم.');
+      }
+      throw new Error(error.message);
+    }
     return { ...(data as { id: string; status: WorkerStatusV2 }), autoSignedIn };
   },
 
@@ -689,7 +720,7 @@ export const supabaseAdapter: DataAdapter = {
       allowedPatch.avatar_path = patch.avatar_path;
     }
     if (patch.bio !== undefined) {
-      allowedPatch.bio = patch.bio ? patch.bio.trim().slice(0, 250) : null;
+      allowedPatch.bio = patch.bio ? patch.bio.trim().slice(0, MAX_WORKER_BIO_LENGTH) : null;
     }
     if (patch.work_photo_paths !== undefined) {
       allowedPatch.work_photo_paths = patch.work_photo_paths.slice(0, 6);
@@ -933,12 +964,30 @@ export const supabaseAdapter: DataAdapter = {
     return data as WorkerNotification;
   },
 
+  async createNotificationsBulk(params: {
+    worker_ids: string[];
+    order_id?: string | null;
+    title: string;
+    body: string;
+  }): Promise<number> {
+    if (params.worker_ids.length === 0) return 0;
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('admin_bulk_create_notifications', {
+      p_worker_ids: params.worker_ids,
+      p_order_id: params.order_id ?? null,
+      p_title: params.title.trim(),
+      p_body: params.body.trim(),
+    });
+    if (error) throw new Error(error.message);
+    return Number(data ?? 0);
+  },
+
   async sendWorkerPush(params: {
     worker_id: string;
     title: string;
     body: string;
     order_id?: string | null;
-  }): Promise<{ ok: boolean; sent?: number; message?: string }> {
+  }): Promise<{ ok: boolean; sent?: number; pruned?: number; message?: string }> {
     const client = requireSupabase();
     const { data, error } = await client.functions.invoke('send-worker-push', {
       body: params,
@@ -946,7 +995,32 @@ export const supabaseAdapter: DataAdapter = {
     if (error) {
       return { ok: false, message: error.message };
     }
-    return (data as { ok: boolean; sent?: number; message?: string }) ?? { ok: true };
+    return (
+      (data as { ok: boolean; sent?: number; pruned?: number; message?: string }) ?? {
+        ok: true,
+      }
+    );
+  },
+
+  async sendWorkersPushBatch(params: {
+    worker_ids: string[];
+    title: string;
+    body: string;
+    order_id?: string | null;
+  }): Promise<{ ok: boolean; sent?: number; total?: number; pruned?: number; message?: string }> {
+    if (params.worker_ids.length === 0) return { ok: true, sent: 0, total: 0, pruned: 0 };
+    const client = requireSupabase();
+    const { data, error } = await client.functions.invoke('send-worker-push', {
+      body: params,
+    });
+    if (error) {
+      return { ok: false, message: error.message };
+    }
+    return (
+      (data as { ok: boolean; sent?: number; total?: number; pruned?: number; message?: string }) ?? {
+        ok: true,
+      }
+    );
   },
 
   async updateOwnPassword(newPassword: string): Promise<void> {

@@ -268,6 +268,7 @@ export function OrderPage() {
         replace: true,
         state: {
           newlyCreatedOrderCode: receipt.order_code,
+          newlyCreatedTrackingToken: receipt.tracking_token,
           newlyCreatedPhone: normalizedPhone,
         },
       });

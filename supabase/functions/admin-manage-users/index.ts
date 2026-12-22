@@ -4,11 +4,29 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://localhost',
+  'capacitor://localhost',
+  'http://localhost:5173',
+  'http://localhost:4173',
+];
+
+function getCorsHeaders(req: Request): Record<string, string> {
+  const configured = (Deno.env.get('ALLOWED_ORIGINS') ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const allowList = configured.length > 0 ? configured : DEFAULT_ALLOWED_ORIGINS;
+  const origin = req.headers.get('Origin') ?? '';
+  const allowOrigin = origin && allowList.includes(origin) ? origin : allowList[0];
+
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin',
+  };
+}
 
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,32}$/;
 
@@ -47,7 +65,7 @@ type RequestBody =
       is_active: boolean;
     };
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(body: unknown, status = 200, corsHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
@@ -87,12 +105,15 @@ function generateOpaqueAgentEmail(): string {
 }
 
 Deno.serve(async (req: Request) => {
+  const corsHeaders = getCorsHeaders(req);
+  const respond = (body: unknown, status = 200) => jsonResponse(body, status, corsHeaders);
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   if (req.method !== 'POST') {
-    return jsonResponse({ ok: false, message: 'Method not allowed' }, 405);
+    return respond({ ok: false, message: 'Method not allowed' }, 405);
   }
 
   try {
@@ -101,12 +122,12 @@ Deno.serve(async (req: Request) => {
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
     if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
-      return jsonResponse({ ok: false, message: 'Missing server secrets configuration.' }, 500);
+      return respond({ ok: false, message: 'Missing server secrets configuration.' }, 500);
     }
 
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return jsonResponse({ ok: false, message: 'Unauthorized: missing token.' }, 401);
+      return respond({ ok: false, message: 'Unauthorized: missing token.' }, 401);
     }
 
     // 1) التحقق من هوية المتصل عبر JWT الخاص به
@@ -115,7 +136,7 @@ Deno.serve(async (req: Request) => {
     });
     const { data: userData, error: userError } = await callerClient.auth.getUser();
     if (userError || !userData?.user) {
-      return jsonResponse({ ok: false, message: 'Unauthorized: invalid JWT.' }, 401);
+      return respond({ ok: false, message: 'Unauthorized: invalid JWT.' }, 401);
     }
 
     // 2) استخدام Service Role فقط للتحقق من الدور الإداري وتنفيذ العملية المطلوبة
@@ -130,7 +151,7 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
 
     if (profileError || !callerProfile || callerProfile.role !== 'admin' || !callerProfile.is_active) {
-      return jsonResponse({ ok: false, message: 'Forbidden: admin access required.' }, 403);
+      return respond({ ok: false, message: 'Forbidden: admin access required.' }, 403);
     }
 
     const body = (await req.json()) as RequestBody;
@@ -138,7 +159,7 @@ Deno.serve(async (req: Request) => {
     if (body.action === 'create_account') {
       const fullName = body.full_name?.trim() ?? '';
       if (fullName.length < 2) {
-        return jsonResponse({ ok: false, message: 'يرجى إدخال الاسم الكامل.' }, 400);
+        return respond({ ok: false, message: 'يرجى إدخال الاسم الكامل.' }, 400);
       }
 
       const normalizedPhone = normalizeYemeniPhone(body.phone);
@@ -146,11 +167,11 @@ Deno.serve(async (req: Request) => {
       const gender = body.gender === 'female' ? 'female' : 'male';
 
       if (normalizedPhone && !isValidCanonicalYemeniPhone(normalizedPhone)) {
-        return jsonResponse({ ok: false, message: 'رقم الهاتف اليمني غير صالح.' }, 400);
+        return respond({ ok: false, message: 'رقم الهاتف اليمني غير صالح.' }, 400);
       }
 
       if (normalizedUsername && !USERNAME_PATTERN.test(normalizedUsername)) {
-        return jsonResponse(
+        return respond(
           {
             ok: false,
             message:
@@ -161,23 +182,27 @@ Deno.serve(async (req: Request) => {
       }
 
       if (body.role === 'agent' && !normalizedPhone && !normalizedUsername) {
-        return jsonResponse(
+        return respond(
           { ok: false, message: 'يجب إدخال رقم الهاتف أو اسم المستخدم على الأقل للمندوب.' },
           400
         );
       }
 
       if (body.role === 'worker' && !isValidCanonicalYemeniPhone(normalizedPhone)) {
-        return jsonResponse(
+        return respond(
           { ok: false, message: 'رقم الهاتف اليمني إجباري لمقدّم الخدمة.' },
           400
         );
       }
 
+      const minPwLength = body.role === 'agent' ? 8 : 6;
       if (body.password !== undefined && body.password !== '') {
-        if (body.password.length < 6 || !body.password.trim()) {
-          return jsonResponse(
-            { ok: false, message: 'كلمة السر يجب أن تكون 6 خانات على الأقل.' },
+        if (body.password.length < minPwLength || !body.password.trim()) {
+          return respond(
+            {
+              ok: false,
+              message: `كلمة السر يجب أن تكون ${minPwLength} خانات على الأقل.`,
+            },
             400
           );
         }
@@ -190,7 +215,7 @@ Deno.serve(async (req: Request) => {
           : generateOpaqueAgentEmail());
 
       const initialPassword =
-        body.password && body.password.length >= 6
+        body.password && body.password.length >= minPwLength
           ? body.password
           : generateSecureTempPassword();
 
@@ -207,7 +232,7 @@ Deno.serve(async (req: Request) => {
       });
 
       if (createError || !created.user) {
-        return jsonResponse({ ok: false, message: createError?.message ?? 'Failed to create user.' }, 400);
+        return respond({ ok: false, message: createError?.message ?? 'Failed to create user.' }, 400);
       }
 
       const newUserId = created.user.id;
@@ -228,7 +253,7 @@ Deno.serve(async (req: Request) => {
           insertProfileErr.code === '23505'
             ? 'اسم المستخدم مستخدم بالفعل لحساب آخر.'
             : insertProfileErr.message;
-        return jsonResponse({ ok: false, message: msg }, 400);
+        return respond({ ok: false, message: msg }, 400);
       }
 
       if (body.role === 'worker' && body.worker_id) {
@@ -238,7 +263,7 @@ Deno.serve(async (req: Request) => {
           .eq('id', body.worker_id);
 
         if (linkError) {
-          return jsonResponse(
+          return respond(
             {
               ok: false,
               user_id: newUserId,
@@ -251,7 +276,7 @@ Deno.serve(async (req: Request) => {
       }
 
       // تُعاد كلمة السر مرة واحدة فقط للمدير ولا تُخزّن أبداً في جدول عام
-      return jsonResponse({
+      return respond({
         ok: true,
         user_id: newUserId,
         email,
@@ -264,11 +289,11 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === 'update_agent') {
       if (!body.user_id) {
-        return jsonResponse({ ok: false, message: 'user_id is required.' }, 400);
+        return respond({ ok: false, message: 'user_id is required.' }, 400);
       }
       const fullName = body.full_name?.trim() ?? '';
       if (fullName.length < 2) {
-        return jsonResponse({ ok: false, message: 'يرجى إدخال الاسم الكامل للمندوب.' }, 400);
+        return respond({ ok: false, message: 'يرجى إدخال الاسم الكامل للمندوب.' }, 400);
       }
 
       const normalizedPhone = normalizeYemeniPhone(body.phone);
@@ -276,10 +301,10 @@ Deno.serve(async (req: Request) => {
       const gender = body.gender === 'female' ? 'female' : 'male';
 
       if (normalizedPhone && !isValidCanonicalYemeniPhone(normalizedPhone)) {
-        return jsonResponse({ ok: false, message: 'رقم الهاتف اليمني غير صالح.' }, 400);
+        return respond({ ok: false, message: 'رقم الهاتف اليمني غير صالح.' }, 400);
       }
       if (normalizedUsername && !USERNAME_PATTERN.test(normalizedUsername)) {
-        return jsonResponse(
+        return respond(
           {
             ok: false,
             message:
@@ -289,7 +314,7 @@ Deno.serve(async (req: Request) => {
         );
       }
       if (!normalizedPhone && !normalizedUsername) {
-        return jsonResponse(
+        return respond(
           { ok: false, message: 'يجب توفر رقم الهاتف أو اسم المستخدم على الأقل للمندوب.' },
           400
         );
@@ -302,7 +327,7 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (targetErr || !targetProfile || targetProfile.role !== 'agent') {
-        return jsonResponse({ ok: false, message: 'حساب المندوب غير موجود.' }, 404);
+        return respond({ ok: false, message: 'حساب المندوب غير موجود.' }, 404);
       }
 
       const { error: updateProfileErr } = await adminClient
@@ -321,7 +346,7 @@ Deno.serve(async (req: Request) => {
           updateProfileErr.code === '23505'
             ? 'اسم المستخدم مستخدم بالفعل لحساب آخر.'
             : updateProfileErr.message;
-        return jsonResponse({ ok: false, message: msg }, 400);
+        return respond({ ok: false, message: msg }, 400);
       }
 
       // مزامنة بيانات Auth (وتحديث البريد الداخلي فقط للحسابات القديمة ذات النمط المباشر a_ أو au_)
@@ -359,13 +384,13 @@ Deno.serve(async (req: Request) => {
       );
 
       if (syncAuthErr) {
-        return jsonResponse(
+        return respond(
           { ok: false, message: `تم تحديث الملف لكن فشلت مزامنة Auth: ${syncAuthErr.message}` },
           400
         );
       }
 
-      return jsonResponse({
+      return respond({
         ok: true,
         user_id: body.user_id,
         username: normalizedUsername,
@@ -377,11 +402,26 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === 'set_password') {
       if (!body.user_id) {
-        return jsonResponse({ ok: false, message: 'user_id is required.' }, 400);
+        return respond({ ok: false, message: 'user_id is required.' }, 400);
       }
-      if (!body.new_password || body.new_password.length < 6 || !body.new_password.trim()) {
-        return jsonResponse(
-          { ok: false, message: 'كلمة السر الجديدة يجب أن تكون 6 خانات على الأقل.' },
+
+      const { data: targetProfile, error: targetErr } = await adminClient
+        .from('profiles')
+        .select('id, role')
+        .eq('id', body.user_id)
+        .maybeSingle();
+
+      if (targetErr || !targetProfile) {
+        return respond({ ok: false, message: 'الحساب غير موجود.' }, 404);
+      }
+      if (targetProfile.role === 'admin' && body.user_id !== userData.user.id) {
+        return respond({ ok: false, message: 'لا يمكن تغيير كلمة مرور حساب مدير آخر.' }, 403);
+      }
+
+      const minPwLength = targetProfile.role === 'worker' ? 6 : 8;
+      if (!body.new_password || body.new_password.length < minPwLength || !body.new_password.trim()) {
+        return respond(
+          { ok: false, message: `كلمة السر الجديدة يجب أن تكون ${minPwLength} خانات على الأقل.` },
           400
         );
       }
@@ -391,10 +431,10 @@ Deno.serve(async (req: Request) => {
       });
 
       if (resetError) {
-        return jsonResponse({ ok: false, message: resetError.message }, 400);
+        return respond({ ok: false, message: resetError.message }, 400);
       }
 
-      return jsonResponse({
+      return respond({
         ok: true,
         user_id: body.user_id,
         message: 'تم تعيين كلمة السر الجديدة بنجاح.',
@@ -403,7 +443,20 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === 'reset_random_password') {
       if (!body.user_id) {
-        return jsonResponse({ ok: false, message: 'user_id is required.' }, 400);
+        return respond({ ok: false, message: 'user_id is required.' }, 400);
+      }
+
+      const { data: targetProfile, error: targetErr } = await adminClient
+        .from('profiles')
+        .select('id, role')
+        .eq('id', body.user_id)
+        .maybeSingle();
+
+      if (targetErr || !targetProfile) {
+        return respond({ ok: false, message: 'الحساب غير موجود.' }, 404);
+      }
+      if (targetProfile.role === 'admin' && body.user_id !== userData.user.id) {
+        return respond({ ok: false, message: 'لا يمكن إعادة تعيين كلمة مرور حساب مدير آخر.' }, 403);
       }
 
       const tempPassword = generateSecureTempPassword();
@@ -412,10 +465,10 @@ Deno.serve(async (req: Request) => {
       });
 
       if (resetError) {
-        return jsonResponse({ ok: false, message: resetError.message }, 400);
+        return respond({ ok: false, message: resetError.message }, 400);
       }
 
-      return jsonResponse({
+      return respond({
         ok: true,
         user_id: body.user_id,
         temp_password: tempPassword,
@@ -425,10 +478,23 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === 'toggle_active') {
       if (!body.user_id || typeof body.is_active !== 'boolean') {
-        return jsonResponse({ ok: false, message: 'user_id and is_active are required.' }, 400);
+        return respond({ ok: false, message: 'user_id and is_active are required.' }, 400);
       }
       if (body.user_id === userData.user.id && !body.is_active) {
-        return jsonResponse({ ok: false, message: 'لا يمكن تعطيل حسابك الإداري الحالي.' }, 400);
+        return respond({ ok: false, message: 'لا يمكن تعطيل حسابك الإداري الحالي.' }, 400);
+      }
+
+      const { data: targetProfile, error: targetErr } = await adminClient
+        .from('profiles')
+        .select('id, role')
+        .eq('id', body.user_id)
+        .maybeSingle();
+
+      if (targetErr || !targetProfile) {
+        return respond({ ok: false, message: 'الحساب غير موجود.' }, 404);
+      }
+      if (targetProfile.role === 'admin' && body.user_id !== userData.user.id) {
+        return respond({ ok: false, message: 'لا يمكن تغيير حالة حساب مدير آخر.' }, 403);
       }
 
       const { error: toggleProfileErr } = await adminClient
@@ -437,7 +503,7 @@ Deno.serve(async (req: Request) => {
         .eq('id', body.user_id);
 
       if (toggleProfileErr) {
-        return jsonResponse({ ok: false, message: toggleProfileErr.message }, 400);
+        return respond({ ok: false, message: toggleProfileErr.message }, 400);
       }
 
       // حظر/فك حظر المستخدم على مستوى Supabase Auth أيضاً
@@ -445,7 +511,7 @@ Deno.serve(async (req: Request) => {
         ban_duration: body.is_active ? 'none' : '876000h',
       });
 
-      return jsonResponse({
+      return respond({
         ok: true,
         user_id: body.user_id,
         is_active: body.is_active,
@@ -453,9 +519,9 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    return jsonResponse({ ok: false, message: 'Unsupported action.' }, 400);
+    return respond({ ok: false, message: 'Unsupported action.' }, 400);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unexpected server error.';
-    return jsonResponse({ ok: false, message }, 500);
+    return respond({ ok: false, message }, 500);
   }
 });

@@ -42,12 +42,13 @@ import type {
   WorkerNotification,
   WorkerStatusV2,
 } from '../types';
+import { MAX_WORKER_BIO_LENGTH } from '../utils/constants';
 import { compressImageToBase64 } from '../utils/image';
 import { buildWhatsAppUrl } from '../utils/phone';
 import { registerWorkerPushNotifications } from '../utils/pushNotifications';
 
 const MAX_WORK_PHOTOS = 6;
-const MAX_BIO_LENGTH = 250;
+const MAX_BIO_LENGTH = MAX_WORKER_BIO_LENGTH;
 const VALID_TABS = new Set<WorkerTabKey>(['orders', 'payouts', 'profile', 'account']);
 
 const STATUS_META: Record<

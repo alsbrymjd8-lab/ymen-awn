@@ -262,7 +262,14 @@ export interface OrderRecord {
   disclaimer_accepted: boolean;
   payment_receipt_path: string | null;
   payment_verified: boolean;
+  quoted_at?: string | null;
+  payment_submitted_at?: string | null;
+  confirmed_at?: string | null;
   worker_marked_done_at: string | null;
+  completed_at?: string | null;
+  cancelled_at?: string | null;
+  customer_confirmed_at?: string | null;
+  rated_at?: string | null;
   customer_rating: number | null;
   customer_feedback: string | null;
   cancellation_fee: number | null;
@@ -308,7 +315,6 @@ export interface CreatedOrderReceipt {
  */
 export interface CustomerOrderTrackingView {
   order_code: string;
-  tracking_token?: string;
   status: OrderStatusV2;
   trade_name: string | null;
   custom_trade_text: string | null;
@@ -326,6 +332,8 @@ export interface CustomerOrderTrackingView {
   worker_general_area: string | null;
   customer_rating: number | null;
   customer_feedback: string | null;
+  customer_confirmed_at?: string | null;
+  rated_at?: string | null;
   cancellation_fee: number | null;
   refund_amount: number | null;
   cancellation_note: string | null;
@@ -568,12 +576,24 @@ export interface DataAdapter {
     title: string;
     body: string;
   }): Promise<WorkerNotification>;
+  createNotificationsBulk(params: {
+    worker_ids: string[];
+    order_id?: string | null;
+    title: string;
+    body: string;
+  }): Promise<number>;
   sendWorkerPush(params: {
     worker_id: string;
     title: string;
     body: string;
     order_id?: string | null;
-  }): Promise<{ ok: boolean; sent?: number; message?: string }>;
+  }): Promise<{ ok: boolean; sent?: number; pruned?: number; message?: string }>;
+  sendWorkersPushBatch(params: {
+    worker_ids: string[];
+    title: string;
+    body: string;
+    order_id?: string | null;
+  }): Promise<{ ok: boolean; sent?: number; total?: number; pruned?: number; message?: string }>;
   updateOwnPassword(newPassword: string): Promise<void>;
 
   // Admin Catalog Management

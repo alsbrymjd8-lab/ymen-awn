@@ -1,4 +1,6 @@
-const CACHE_NAME = 'awn-pwa-v3';
+const CACHE_NAME = 'awn-pwa-v4';
+const FONT_CACHE_NAME = 'awn-fonts-v1';
+
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -17,9 +19,17 @@ const EXCLUDED_PATH_PREFIXES = [
   '/api/',
 ];
 
+const FONT_ORIGINS = [
+  'https://fonts.googleapis.com',
+  'https://fonts.gstatic.com',
+];
+
+function isFontRequest(url) {
+  return FONT_ORIGINS.includes(url.origin);
+}
+
 function shouldBypassCache(request, url) {
   if (request.method !== 'GET') return true;
-  if (url.origin !== self.location.origin) return true;
   if (url.hostname.endsWith('supabase.co') || url.hostname.endsWith('supabase.in')) {
     return true;
   }
@@ -30,6 +40,10 @@ function shouldBypassCache(request, url) {
   if (url.searchParams.has('token') || url.searchParams.has('sig')) {
     return true;
   }
+  if (isFontRequest(url)) {
+    return false;
+  }
+  if (url.origin !== self.location.origin) return true;
   return false;
 }
 
@@ -48,7 +62,9 @@ self.addEventListener('activate', (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+          keys
+            .filter((key) => key !== CACHE_NAME && key !== FONT_CACHE_NAME)
+            .map((key) => caches.delete(key))
         )
       )
       .then(() => self.clients.claim())
@@ -65,6 +81,26 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (shouldBypassCache(request, url)) {
+    return;
+  }
+
+  // Google Fonts (Cairo/Tajawal): stale-while-revalidate for offline resilience
+  if (isFontRequest(url)) {
+    event.respondWith(
+      caches.open(FONT_CACHE_NAME).then((cache) =>
+        cache.match(request).then((cached) => {
+          const networkFetch = fetch(request)
+            .then((response) => {
+              if (response && (response.status === 200 || response.type === 'opaque')) {
+                cache.put(request, response.clone());
+              }
+              return response;
+            })
+            .catch(() => cached);
+          return cached || networkFetch;
+        })
+      )
+    );
     return;
   }
 

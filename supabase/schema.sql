@@ -260,12 +260,38 @@ begin
   end if;
 end $$;
 
--- 1.6) تسلسل أرقام الطلبات + جدول الطلبات
+-- 1.6) مولّد كود طلب غير متسلسل (AWN-XXXXXX) + جدول الطلبات
 create sequence if not exists public.order_code_seq start with 1001 increment by 1;
+
+create or replace function public.generate_order_code()
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_alphabet constant text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  v_bytes bytea;
+  v_code text;
+  v_i int;
+begin
+  loop
+    v_bytes := gen_random_bytes(6);
+    v_code := 'AWN-';
+    for v_i in 0..5 loop
+      v_code := v_code || substr(v_alphabet, (get_byte(v_bytes, v_i) % length(v_alphabet)) + 1, 1);
+    end loop;
+    if not exists (select 1 from public.orders where order_code = v_code) then
+      return v_code;
+    end if;
+  end loop;
+end;
+$$;
 
 create table if not exists public.orders (
   id uuid primary key default gen_random_uuid(),
-  order_code text not null unique default ('AWN-' || nextval('public.order_code_seq')::text),
+  order_code text not null unique default public.generate_order_code(),
   tracking_token uuid not null default gen_random_uuid(),
   customer_name text not null,
   customer_phone text not null,
@@ -300,7 +326,14 @@ create table if not exists public.orders (
   disclaimer_accepted boolean not null default false,
   payment_receipt_path text,
   payment_verified boolean not null default false,
+  quoted_at timestamptz,
+  payment_submitted_at timestamptz,
+  confirmed_at timestamptz,
   worker_marked_done_at timestamptz,
+  completed_at timestamptz,
+  cancelled_at timestamptz,
+  customer_confirmed_at timestamptz,
+  rated_at timestamptz,
   customer_rating int check (customer_rating is null or (customer_rating >= 1 and customer_rating <= 5)),
   customer_feedback text,
   cancellation_fee numeric(12, 2),
@@ -316,6 +349,16 @@ create table if not exists public.orders (
   admin_notes text,
   created_at timestamptz not null default now()
 );
+
+-- ترقية آمنة للقواعد القائمة: أعمدة دورة حياة الطلب وكود غير متسلسل
+alter table public.orders alter column order_code set default public.generate_order_code();
+alter table public.orders add column if not exists quoted_at timestamptz;
+alter table public.orders add column if not exists payment_submitted_at timestamptz;
+alter table public.orders add column if not exists confirmed_at timestamptz;
+alter table public.orders add column if not exists completed_at timestamptz;
+alter table public.orders add column if not exists cancelled_at timestamptz;
+alter table public.orders add column if not exists customer_confirmed_at timestamptz;
+alter table public.orders add column if not exists rated_at timestamptz;
 
 create index if not exists idx_orders_status on public.orders(status);
 create index if not exists idx_orders_code on public.orders(order_code);
@@ -661,6 +704,96 @@ create trigger trg_orders_before_insert_guard
 before insert on public.orders
 for each row execute function public.orders_before_insert_guard();
 
+-- ضبط طوابع دورة حياة الطلب تلقائياً عند تغيير status
+create or replace function public.orders_before_update_lifecycle()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.status is distinct from old.status then
+    if new.status = 'quoted' and new.quoted_at is null then
+      new.quoted_at := now();
+    elsif new.status = 'payment_submitted' and new.payment_submitted_at is null then
+      new.payment_submitted_at := now();
+    elsif new.status = 'confirmed' and new.confirmed_at is null then
+      new.confirmed_at := now();
+    elsif new.status = 'pending_admin_review' and new.worker_marked_done_at is null then
+      new.worker_marked_done_at := now();
+    elsif new.status = 'completed' and new.completed_at is null then
+      new.completed_at := now();
+    elsif new.status = 'cancelled' and new.cancelled_at is null then
+      new.cancelled_at := now();
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_orders_before_update_lifecycle on public.orders;
+create trigger trg_orders_before_update_lifecycle
+before update on public.orders
+for each row execute function public.orders_before_update_lifecycle();
+
+-- تحديث عداد الطلبات المكتملة لدى مقدّم الخدمة بشكل ذرّي (atomic)
+create or replace function public.orders_sync_worker_completed_count()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.status = 'completed' and new.assigned_worker_id is not null then
+      update public.workers
+      set completed_orders_count = completed_orders_count + 1
+      where id = new.assigned_worker_id;
+    end if;
+    return new;
+  end if;
+
+  if tg_op = 'DELETE' then
+    if old.status = 'completed' and old.assigned_worker_id is not null then
+      update public.workers
+      set completed_orders_count = greatest(0, completed_orders_count - 1)
+      where id = old.assigned_worker_id;
+    end if;
+    return old;
+  end if;
+
+  -- UPDATE: التعامل مع تغيّر الحالة أو تغيير العامل المسند
+  if old.status = 'completed' and (
+    new.status <> 'completed'
+    or new.assigned_worker_id is distinct from old.assigned_worker_id
+  ) then
+    if old.assigned_worker_id is not null then
+      update public.workers
+      set completed_orders_count = greatest(0, completed_orders_count - 1)
+      where id = old.assigned_worker_id;
+    end if;
+  end if;
+
+  if new.status = 'completed' and (
+    old.status <> 'completed'
+    or new.assigned_worker_id is distinct from old.assigned_worker_id
+  ) then
+    if new.assigned_worker_id is not null then
+      update public.workers
+      set completed_orders_count = completed_orders_count + 1
+      where id = new.assigned_worker_id;
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_orders_sync_worker_completed_count on public.orders;
+create trigger trg_orders_sync_worker_completed_count
+after insert or update or delete on public.orders
+for each row execute function public.orders_sync_worker_completed_count();
+
 -- ----------------------------------------------------------------------------
 -- 4) Views آمنة ومحدودة الصلاحيات
 -- ----------------------------------------------------------------------------
@@ -935,13 +1068,25 @@ as $$
 declare
   v_row public.orders;
   v_preferred_gender text;
+  v_photo_clean text;
 begin
   v_preferred_gender := case
     when p_preferred_worker_gender in ('any', 'male', 'female') then p_preferred_worker_gender
     else 'any'
   end;
 
+  v_photo_clean := nullif(btrim(coalesce(p_order_photo_path, '')), '');
+  if v_photo_clean is not null and (
+    position('..' in v_photo_clean) > 0
+    or position('//' in v_photo_clean) > 0
+    or left(v_photo_clean, 1) = '/'
+    or left(v_photo_clean, 7) <> 'orders/'
+  ) then
+    raise exception 'مسار صورة الطلب غير مصرح به.';
+  end if;
+
   insert into public.orders (
+    order_code,
     customer_name,
     customer_phone,
     governorate_id,
@@ -958,6 +1103,7 @@ begin
     order_photo_path,
     status
   ) values (
+    public.generate_order_code(),
     btrim(p_customer_name),
     public.normalize_ye_phone(p_customer_phone),
     p_governorate_id,
@@ -971,7 +1117,7 @@ begin
     btrim(coalesce(p_preferred_time, '')),
     v_preferred_gender,
     coalesce(p_is_emergency, false),
-    nullif(btrim(coalesce(p_order_photo_path, '')), ''),
+    v_photo_clean,
     'new'
   )
   returning * into v_row;
@@ -984,10 +1130,11 @@ grant execute on function public.create_public_order(
   text, text, uuid, uuid, text, text, uuid, text, text, jsonb, text, boolean, text, text
 ) to anon, authenticated;
 
--- 6.1) استعلام العميل عن طلبه (بلا هاتف عامل وبلا عنوان دقيق وبلا تفصيل العمولة)
+-- 6.1) استعلام العميل عن طلبه (بلا tracking_token في النتيجة وبلا تجاوز للتوكن، وبلا هاتف عامل أو عنوان دقيق أو عمولة)
+drop function if exists public.get_order_for_customer(text, uuid, text);
 create or replace function public.get_order_for_customer(
   p_order_code text,
-  p_tracking_token uuid default null,
+  p_tracking_token uuid,
   p_phone text default ''
 )
 returns jsonb
@@ -998,9 +1145,12 @@ as $$
 declare
   v_result jsonb;
 begin
+  if p_tracking_token is null or btrim(coalesce(p_order_code, '')) = '' or btrim(coalesce(p_phone, '')) = '' then
+    return null;
+  end if;
+
   select jsonb_build_object(
     'order_code', o.order_code,
-    'tracking_token', o.tracking_token,
     'status', o.status,
     'trade_name', t.name,
     'custom_trade_text', o.custom_trade_text,
@@ -1018,6 +1168,8 @@ begin
     'worker_general_area', case when w.id is not null then trim(both ' — ' from concat_ws(' — ', wg.name, coalesce(wd.name, w.custom_area_text))) else null end,
     'customer_rating', o.customer_rating,
     'customer_feedback', o.customer_feedback,
+    'customer_confirmed_at', o.customer_confirmed_at,
+    'rated_at', o.rated_at,
     'cancellation_fee', o.cancellation_fee,
     'refund_amount', o.refund_amount,
     'cancellation_note', o.cancellation_note,
@@ -1032,7 +1184,7 @@ begin
   left join public.governorates wg on wg.id = w.governorate_id
   left join public.districts wd on wd.id = w.district_id
   where upper(o.order_code) = upper(btrim(p_order_code))
-    and (p_tracking_token is null or o.tracking_token = p_tracking_token)
+    and o.tracking_token = p_tracking_token
     and public.normalize_ye_phone(o.customer_phone) = public.normalize_ye_phone(p_phone)
   limit 1;
 
@@ -1042,7 +1194,7 @@ $$;
 
 grant execute on function public.get_order_for_customer(text, uuid, text) to anon, authenticated;
 
--- 6.2) موافقة العميل على السعر وإرسال سند الدفع
+-- 6.2) موافقة العميل على السعر وإرسال سند الدفع (مع فحص مسار السند بصرامة)
 create or replace function public.accept_quote_and_submit_payment(
   p_order_code text,
   p_tracking_token uuid,
@@ -1057,20 +1209,31 @@ set search_path = public
 as $$
 declare
   v_updated_count int;
+  v_receipt_clean text;
 begin
   if coalesce(p_disclaimer_accepted, false) is not true then
     raise exception 'يجب الموافقة على إخلاء المسؤولية والشروط قبل إرسال سند الدفع.';
   end if;
 
-  if p_receipt_path is null or btrim(p_receipt_path) = '' then
+  v_receipt_clean := nullif(btrim(coalesce(p_receipt_path, '')), '');
+  if v_receipt_clean is null then
     raise exception 'يجب إرفاق صورة سند التحويل.';
+  end if;
+
+  if position('..' in v_receipt_clean) > 0
+    or position('//' in v_receipt_clean) > 0
+    or left(v_receipt_clean, 1) = '/'
+    or left(v_receipt_clean, 9) <> 'receipts/'
+  then
+    raise exception 'مسار صورة سند التحويل غير مصرح به.';
   end if;
 
   update public.orders o
   set
     disclaimer_accepted = true,
-    payment_receipt_path = btrim(p_receipt_path),
-    status = 'payment_submitted'
+    payment_receipt_path = v_receipt_clean,
+    status = 'payment_submitted',
+    payment_submitted_at = coalesce(o.payment_submitted_at, now())
   where upper(o.order_code) = upper(btrim(p_order_code))
     and o.tracking_token = p_tracking_token
     and public.normalize_ye_phone(o.customer_phone) = public.normalize_ye_phone(p_phone)
@@ -1114,7 +1277,7 @@ $$;
 
 grant execute on function public.reject_quote_or_cancel_before_payment(text, uuid, text, text) to anon, authenticated;
 
--- 6.4) تأكيد العميل للإنجاز وإرسال التقييم
+-- 6.4) تأكيد العميل للإنجاز وإرسال التقييم (مرة واحدة فقط في pending_admin_review أو completed)
 create or replace function public.submit_customer_completion_and_rating(
   p_order_code text,
   p_tracking_token uuid,
@@ -1137,11 +1300,14 @@ begin
   update public.orders o
   set
     customer_rating = p_rating,
-    customer_feedback = nullif(btrim(coalesce(p_feedback, '')), '')
+    customer_feedback = nullif(btrim(coalesce(p_feedback, '')), ''),
+    customer_confirmed_at = coalesce(o.customer_confirmed_at, now()),
+    rated_at = now()
   where upper(o.order_code) = upper(btrim(p_order_code))
     and o.tracking_token = p_tracking_token
     and public.normalize_ye_phone(o.customer_phone) = public.normalize_ye_phone(p_phone)
-    and o.status in ('confirmed', 'pending_admin_review', 'completed')
+    and o.status in ('pending_admin_review', 'completed')
+    and o.rated_at is null
   returning * into v_order;
 
   if v_order.id is null then
@@ -1292,8 +1458,8 @@ $$;
 revoke all on function public.get_worker_dashboard_data() from public, anon;
 grant execute on function public.get_worker_dashboard_data() to authenticated;
 
--- 6.7) حل معرّف دخول المندوب/الإدارة (اسم المستخدم أو رقم الهاتف) إلى بريد المصادقة الداخلي فقط
--- دون كشف أي بيانات شخصية (لا هاتف ولا اسم ولا سبب تعطيل الحساب).
+-- 6.7) حل معرّف دخول المندوب (اسم المستخدم أو رقم الهاتف) إلى بريد المصادقة الداخلي فقط
+-- مقتصر على المناديب النشطين (role = 'agent' AND is_active = true)؛ دخول الإدارة محصور في /admin/login.
 create or replace function public.resolve_agent_login_email(p_identifier text)
 returns text
 language plpgsql
@@ -1318,12 +1484,12 @@ begin
 
   v_norm_phone := public.normalize_ye_phone(v_raw);
 
-  -- مطابقة تامة (=) للمستخدمين النشطين فقط (agent / admin) وإرجاع البريد الاصطناعي اللازم للدخول أو null فقط
+  -- مطابقة تامة (=) للمناديب النشطين فقط وإرجاع البريد الاصطناعي اللازم للدخول أو null فقط
   select u.email into v_email
   from public.profiles p
   join auth.users u on u.id = p.id
   where p.is_active = true
-    and p.role in ('agent', 'admin')
+    and p.role = 'agent'
     and (
       (
         v_norm_username ~ '^[a-z0-9._-]{3,32}$'
@@ -1345,6 +1511,69 @@ $$;
 
 revoke all on function public.resolve_agent_login_email(text) from public;
 grant execute on function public.resolve_agent_login_email(text) to anon, authenticated;
+
+-- 6.7.1) فحص توفر رقم الهاتف قبل إنشاء حساب auth.users لتجنّب الحسابات اليتيمة (يرجع boolean فقط)
+create or replace function public.check_worker_phone_available(p_phone text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_norm text;
+begin
+  v_norm := public.normalize_ye_phone(p_phone);
+  if v_norm !~ '^9677[01378][0-9]{7}$' then
+    return false;
+  end if;
+  return not exists (
+    select 1 from public.workers w where w.phone = v_norm
+  );
+end;
+$$;
+
+revoke all on function public.check_worker_phone_available(text) from public;
+grant execute on function public.check_worker_phone_available(text) to anon, authenticated;
+
+-- 6.7.2) إرسال إشعارات مجمّعة (Bulk Insert) للمدير النشط فقط
+create or replace function public.admin_bulk_create_notifications(
+  p_worker_ids uuid[],
+  p_order_id uuid default null,
+  p_title text default '',
+  p_body text default ''
+)
+returns int
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_inserted int := 0;
+begin
+  if not public.is_admin() then
+    raise exception 'Unauthorized: admin access required.';
+  end if;
+
+  if p_worker_ids is null or coalesce(array_length(p_worker_ids, 1), 0) = 0 then
+    return 0;
+  end if;
+
+  if btrim(coalesce(p_title, '')) = '' or btrim(coalesce(p_body, '')) = '' then
+    raise exception 'Title and body are required.';
+  end if;
+
+  insert into public.notifications (worker_id, order_id, title, body)
+  select distinct w.id, p_order_id, btrim(p_title), btrim(p_body)
+  from public.workers w
+  where w.id = any(p_worker_ids);
+
+  get diagnostics v_inserted = row_count;
+  return v_inserted;
+end;
+$$;
+
+revoke all on function public.admin_bulk_create_notifications(uuid[], uuid, text, text) from public, anon;
+grant execute on function public.admin_bulk_create_notifications(uuid[], uuid, text, text) to authenticated;
 
 -- 6.8) قائمة مقدّمي الخدمة المسجّلين بواسطة المندوب النشط + إحصاءات الأعداد والحالات فقط (بلا أي بيانات حساسة أو مالية)
 create or replace function public.get_agent_registered_workers()
@@ -1834,13 +2063,16 @@ end $$;
 -- 8) Storage Buckets الخاصة (Public = false) وسياسات Signed URLs
 -- ----------------------------------------------------------------------------
 
-insert into storage.buckets (id, name, public)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values
-  ('worker-docs', 'worker-docs', false),
-  ('order-files', 'order-files', false)
-on conflict (id) do update set public = false;
+  ('worker-docs', 'worker-docs', false, 5242880, array['image/jpeg', 'image/png', 'image/webp']),
+  ('order-files', 'order-files', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update set
+  public = false,
+  file_size_limit = 5242880,
+  allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp'];
 
--- رفع ملفات التسجيل والطلبات دون منح قراءة عامة أو استعراض للمجلدات
+-- رفع ملفات التسجيل والطلبات دون منح قراءة عامة أو استعراض للمجلدات (مع فرض نوع وحجم الصورة)
 drop policy if exists "worker_docs_upload_all" on storage.objects;
 create policy "worker_docs_upload_all"
   on storage.objects for insert
@@ -1849,6 +2081,8 @@ create policy "worker_docs_upload_all"
     bucket_id = 'worker-docs'
     and not public.is_agent()
     and (storage.foldername(name))[1] in ('id-front', 'id-back', 'work-photos', 'avatars')
+    and lower(storage.extension(name)) in ('jpg', 'jpeg', 'png', 'webp')
+    and coalesce((metadata->>'size')::bigint, 0) <= 5242880
   );
 
 -- سياسة INSERT فقط للمندوب النشط (مقيّدة بمساره الخاص agent-uploads/<auth.uid()>/*)
@@ -1862,6 +2096,8 @@ create policy "worker_docs_agent_insert_own_prefix"
     and (public.is_agent() or public.is_admin())
     and (storage.foldername(name))[1] = 'agent-uploads'
     and (storage.foldername(name))[2] = auth.uid()::text
+    and lower(storage.extension(name)) in ('jpg', 'jpeg', 'png', 'webp')
+    and coalesce((metadata->>'size')::bigint, 0) <= 5242880
   );
 
 drop policy if exists "worker_docs_select_admin_or_own_work_photos" on storage.objects;
@@ -1918,6 +2154,8 @@ create policy "order_files_upload_all"
   with check (
     bucket_id = 'order-files'
     and (storage.foldername(name))[1] in ('orders', 'receipts')
+    and lower(storage.extension(name)) in ('jpg', 'jpeg', 'png', 'webp')
+    and coalesce((metadata->>'size')::bigint, 0) <= 5242880
   );
 
 drop policy if exists "order_files_select_admin_only" on storage.objects;

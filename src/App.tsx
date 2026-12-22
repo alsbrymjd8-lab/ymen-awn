@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { BottomNav } from './components/BottomNav';
 import { DemoPreviewBanner } from './components/DemoPreviewBanner';
 import { Footer } from './components/Footer';
@@ -77,6 +79,50 @@ function ScrollToTop() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
+  return null;
+}
+
+function AndroidBackButtonHandler() {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let disposed = false;
+    let handle: { remove: () => Promise<void> } | null = null;
+
+    void CapApp.addListener('backButton', ({ canGoBack }) => {
+      const isRootRoute =
+        pathname === '/' ||
+        pathname === '/worker' ||
+        pathname === '/worker/login' ||
+        pathname === '/agent' ||
+        pathname === '/agent/login' ||
+        pathname === '/admin' ||
+        pathname === '/admin/login';
+
+      if (canGoBack && !isRootRoute && window.history.length > 1) {
+        navigate(-1);
+        return;
+      }
+      void CapApp.exitApp();
+    }).then((listener) => {
+      if (disposed) {
+        void listener.remove();
+        return;
+      }
+      handle = listener;
+    });
+
+    return () => {
+      disposed = true;
+      if (handle) {
+        void handle.remove();
+      }
+    };
+  }, [navigate, pathname]);
+
   return null;
 }
 
@@ -225,6 +271,7 @@ export function App() {
     <ThemeProvider>
       <BrowserRouter>
         <ScrollToTop />
+        <AndroidBackButtonHandler />
         <AppShell />
       </BrowserRouter>
     </ThemeProvider>

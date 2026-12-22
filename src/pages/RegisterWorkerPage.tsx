@@ -68,7 +68,7 @@ export function RegisterWorkerPage() {
         </div>
         {!bannerFailed && (
           <img
-            src="/assets/awn-banner.png"
+            src="/assets/awn-banner.webp"
             alt="شخصية مقدّم خدمة عون"
             onError={() => setBannerFailed(true)}
             className="hidden h-20 w-20 shrink-0 rounded-2xl object-contain sm:block"

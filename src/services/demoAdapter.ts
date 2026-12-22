@@ -33,6 +33,7 @@ import type {
   WorkerStatusV2,
 } from '../types';
 import { normalizeArabic } from '../utils/arabicSearch';
+import { MAX_WORKER_BIO_LENGTH } from '../utils/constants';
 import {
   canonicalYemeniPhone,
   isValidCanonicalYemeniPhone,
@@ -327,12 +328,20 @@ async function storeDemoFile(
 }
 
 function generateNextOrderCode(orders: OrderRecord[]): string {
-  const maxNum = orders.reduce((max, order) => {
-    const match = order.order_code.match(/AWN-(\d+)/);
-    const num = match ? Number(match[1]) : 1000;
-    return num > max ? num : max;
-  }, 1000);
-  return `AWN-${maxNum + 1}`;
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const existing = new Set(orders.map((o) => o.order_code.toUpperCase()));
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const bytes = new Uint8Array(6);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < 6; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    const suffix = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+    const candidate = `AWN-${suffix}`;
+    if (!existing.has(candidate)) return candidate;
+  }
+  return `AWN-${Date.now().toString(36).slice(-6).toUpperCase()}`;
 }
 
 function firstNameOnly(fullName: string): string {
@@ -346,13 +355,12 @@ function matchOrderAccess(
   trackingToken: string | null,
   phone: string
 ): boolean {
+  const cleanToken = trackingToken?.trim() ?? '';
+  if (!cleanToken) return false;
   const codeMatch = order.order_code.trim().toUpperCase() === orderCode.trim().toUpperCase();
   const phoneMatch =
     canonicalYemeniPhone(order.customer_phone) === canonicalYemeniPhone(phone);
-  if (!trackingToken || !trackingToken.trim()) {
-    return codeMatch && phoneMatch;
-  }
-  const tokenMatch = order.tracking_token.trim() === trackingToken.trim();
+  const tokenMatch = order.tracking_token.trim() === cleanToken;
   return codeMatch && tokenMatch && phoneMatch;
 }
 
@@ -666,7 +674,6 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
 
     return {
       order_code: order.order_code,
-      tracking_token: order.tracking_token,
       status: order.status,
       trade_name: tradeName,
       custom_trade_text: order.custom_trade_text,
@@ -691,6 +698,8 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
         : null,
       customer_rating: order.customer_rating,
       customer_feedback: order.customer_feedback,
+      customer_confirmed_at: order.customer_confirmed_at ?? null,
+      rated_at: order.rated_at ?? null,
       cancellation_fee: order.cancellation_fee,
       refund_amount: order.refund_amount,
       cancellation_note: order.cancellation_note,
@@ -725,6 +734,7 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
     order.disclaimer_accepted = true;
     order.payment_receipt_path = receiptPath;
     order.status = 'payment_submitted';
+    order.payment_submitted_at = order.payment_submitted_at ?? new Date().toISOString();
     await saveState(state);
     return true;
   },
@@ -743,6 +753,7 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
       return false;
     }
     order.status = 'cancelled';
+    order.cancelled_at = order.cancelled_at ?? new Date().toISOString();
     order.cancellation_note = reason.trim() || 'تم الإلغاء من قبل العميل قبل الدفع.';
     await saveState(state);
     return true;
@@ -761,16 +772,18 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
     );
     if (
       !order ||
-      (order.status !== 'confirmed' &&
-        order.status !== 'pending_admin_review' &&
-        order.status !== 'completed')
+      (order.status !== 'pending_admin_review' && order.status !== 'completed') ||
+      order.rated_at
     ) {
       return false;
     }
 
     const safeRating = Math.min(5, Math.max(1, Math.round(rating)));
+    const nowIso = new Date().toISOString();
     order.customer_rating = safeRating;
     order.customer_feedback = feedback?.trim() || null;
+    order.customer_confirmed_at = order.customer_confirmed_at ?? nowIso;
+    order.rated_at = nowIso;
 
     if (order.assigned_worker_id) {
       const worker = state.workers.find((w) => w.id === order.assigned_worker_id);
@@ -859,7 +872,7 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
       state.demoPasswords[linkedUserId] = input.password.trim();
     }
 
-    const trimmedBio = isAgentRegistration ? null : input.bio?.trim().slice(0, 250) || null;
+    const trimmedBio = isAgentRegistration ? null : input.bio?.trim().slice(0, MAX_WORKER_BIO_LENGTH) || null;
 
     const newWorker: WorkerRecord = {
       id: createId(),
@@ -1184,7 +1197,7 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
       worker.avatar_path = patch.avatar_path;
     }
     if (patch.bio !== undefined) {
-      worker.bio = patch.bio ? patch.bio.trim().slice(0, 250) : null;
+      worker.bio = patch.bio ? patch.bio.trim().slice(0, MAX_WORKER_BIO_LENGTH) : null;
     }
     if (patch.work_photo_paths !== undefined) {
       worker.work_photo_paths = patch.work_photo_paths.slice(0, 6);
@@ -1392,7 +1405,7 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
       worker.avatar_path = patch.avatar_path;
     }
     if (patch.bio !== undefined) {
-      worker.bio = patch.bio ? patch.bio.trim().slice(0, 250) : null;
+      worker.bio = patch.bio ? patch.bio.trim().slice(0, MAX_WORKER_BIO_LENGTH) : null;
     }
     if (patch.work_photo_paths !== undefined) {
       worker.work_photo_paths = patch.work_photo_paths.slice(0, 6);
@@ -1452,13 +1465,46 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
     const order = state.orders.find((o) => o.id === orderId);
     if (!order) throw new Error('الطلب غير موجود.');
 
-    const wasCompleted = order.status === 'completed';
+    const prevStatus = order.status;
+    const prevWorkerId = order.assigned_worker_id;
     Object.assign(order, patch);
 
-    if (!wasCompleted && order.status === 'completed' && order.assigned_worker_id) {
-      const worker = state.workers.find((w) => w.id === order.assigned_worker_id);
-      if (worker) {
-        worker.completed_orders_count += 1;
+    if (order.status !== prevStatus) {
+      const nowIso = new Date().toISOString();
+      if (order.status === 'quoted' && !order.quoted_at) order.quoted_at = nowIso;
+      if (order.status === 'payment_submitted' && !order.payment_submitted_at) {
+        order.payment_submitted_at = nowIso;
+      }
+      if (order.status === 'confirmed' && !order.confirmed_at) order.confirmed_at = nowIso;
+      if (order.status === 'pending_admin_review' && !order.worker_marked_done_at) {
+        order.worker_marked_done_at = nowIso;
+      }
+      if (order.status === 'completed' && !order.completed_at) order.completed_at = nowIso;
+      if (order.status === 'cancelled' && !order.cancelled_at) order.cancelled_at = nowIso;
+    }
+
+    if (
+      prevStatus === 'completed' &&
+      (order.status !== 'completed' || order.assigned_worker_id !== prevWorkerId) &&
+      prevWorkerId
+    ) {
+      const prevWorker = state.workers.find((w) => w.id === prevWorkerId);
+      if (prevWorker) {
+        prevWorker.completed_orders_count = Math.max(
+          0,
+          prevWorker.completed_orders_count - 1
+        );
+      }
+    }
+
+    if (
+      order.status === 'completed' &&
+      (prevStatus !== 'completed' || order.assigned_worker_id !== prevWorkerId) &&
+      order.assigned_worker_id
+    ) {
+      const nextWorker = state.workers.find((w) => w.id === order.assigned_worker_id);
+      if (nextWorker) {
+        nextWorker.completed_orders_count += 1;
       }
     }
 
@@ -1715,16 +1761,59 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
     return notif;
   },
 
+  async createNotificationsBulk(params: {
+    worker_ids: string[];
+    order_id?: string | null;
+    title: string;
+    body: string;
+  }): Promise<number> {
+    if (params.worker_ids.length === 0) return 0;
+    const state = await loadState();
+    const uniqueIds = Array.from(new Set(params.worker_ids));
+    const nowIso = new Date().toISOString();
+    const created: WorkerNotification[] = uniqueIds.map((workerId) => ({
+      id: createId(),
+      worker_id: workerId,
+      order_id: params.order_id ?? null,
+      title: params.title.trim(),
+      body: params.body.trim(),
+      is_read: false,
+      created_at: nowIso,
+    }));
+    state.notifications = [...created, ...state.notifications];
+    await saveState(state);
+    created.forEach((n) => {
+      notificationListeners.get(n.worker_id)?.forEach((cb) => cb(n));
+    });
+    return created.length;
+  },
+
   async sendWorkerPush(_params: {
     worker_id: string;
     title: string;
     body: string;
     order_id?: string | null;
-  }): Promise<{ ok: boolean; sent?: number; message?: string }> {
+  }): Promise<{ ok: boolean; sent?: number; pruned?: number; message?: string }> {
     return {
       ok: true,
       sent: 0,
-      message: 'تم حفظ الإشعار داخل التطبيق (إرسال FCM الفعلي يتفعل بعد ربط Firebase و Supabase).',
+      pruned: 0,
+      message: 'تم حفظ الإشعار داخل التطبيق (معاينة محلية).',
+    };
+  },
+
+  async sendWorkersPushBatch(_params: {
+    worker_ids: string[];
+    title: string;
+    body: string;
+    order_id?: string | null;
+  }): Promise<{ ok: boolean; sent?: number; total?: number; pruned?: number; message?: string }> {
+    return {
+      ok: true,
+      sent: 0,
+      total: 0,
+      pruned: 0,
+      message: 'تم حفظ الإشعارات داخل التطبيق (معاينة محلية).',
     };
   },
 

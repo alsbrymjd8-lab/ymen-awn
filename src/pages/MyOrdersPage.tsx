@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   CheckCircle2,
   ClipboardList,
+  Copy,
   Loader2,
   MessageCircle,
   Plus,
@@ -46,6 +47,7 @@ export function MyOrdersPage() {
   const location = useLocation();
   const navState = (location.state ?? null) as {
     newlyCreatedOrderCode?: string;
+    newlyCreatedTrackingToken?: string;
     newlyCreatedPhone?: string;
   } | null;
 
@@ -53,9 +55,11 @@ export function MyOrdersPage() {
   const [entries, setEntries] = useState<LoadedOrderEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [copiedToken, setCopiedToken] = useState(false);
 
-  // البحث من جهاز آخر
+  // البحث من جهاز آخر (يتطلب رقم الطلب + رمز التتبع السري + رقم الجوال)
   const [lookupCode, setLookupCode] = useState('');
+  const [lookupToken, setLookupToken] = useState('');
   const [lookupPhone, setLookupPhone] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState('');
@@ -143,8 +147,13 @@ export function MyOrdersPage() {
     setLookupSuccess('');
 
     const code = lookupCode.trim().toUpperCase();
-    if (!/^AWN-\d+$/i.test(code)) {
-      setLookupError('أدخل رقم الطلب بالصيغة الصحيحة مثل: AWN-1001');
+    const token = lookupToken.trim();
+    if (!/^AWN-[A-Z0-9]{4,12}$/i.test(code)) {
+      setLookupError('أدخل رقم الطلب بالصيغة الصحيحة مثل: AWN-7K4M9X أو AWN-1001');
+      return;
+    }
+    if (!token) {
+      setLookupError('أدخل رمز التتبع السري الخاص بالطلب لحماية خصوصية بياناتك.');
       return;
     }
     if (!isValidCanonicalYemeniPhone(lookupPhone)) {
@@ -155,19 +164,20 @@ export function MyOrdersPage() {
     setLookupLoading(true);
     try {
       const normalizedPhone = canonicalYemeniPhone(lookupPhone);
-      const view = await dataAdapter.getOrderForCustomer(code, null, normalizedPhone);
+      const view = await dataAdapter.getOrderForCustomer(code, token, normalizedPhone);
       if (!view) {
-        setLookupError('لم يتم العثور على طلب مطابق لرقم الطلب ورقم الجوال.');
+        setLookupError('لم يتم العثور على طلب مطابق لرقم الطلب ورمز التتبع ورقم الجوال.');
         return;
       }
 
       saveCustomerOrderRef({
         order_code: view.order_code,
-        tracking_token: view.tracking_token ?? '',
+        tracking_token: token,
         phone: normalizedPhone,
         created_at: view.created_at,
       });
       setLookupCode('');
+      setLookupToken('');
       setLookupPhone('');
       setLookupSuccess(`تمت إضافة الطلب ${view.order_code} إلى قائمتك على هذا الجهاز.`);
       await loadAllSavedOrders();
@@ -175,6 +185,18 @@ export function MyOrdersPage() {
       setLookupError(err instanceof Error ? err.message : 'تعذّر البحث عن الطلب حالياً.');
     } finally {
       setLookupLoading(false);
+    }
+  };
+
+  const handleCopyTrackingToken = async () => {
+    const token = navState?.newlyCreatedTrackingToken;
+    if (!token) return;
+    try {
+      await navigator.clipboard.writeText(token);
+      setCopiedToken(true);
+      window.setTimeout(() => setCopiedToken(false), 2000);
+    } catch {
+      // ignore clipboard errors on restricted WebViews
     }
   };
 
@@ -205,7 +227,7 @@ export function MyOrdersPage() {
                 تم استلام طلبك بنجاح
               </h2>
               <p className="mt-1 text-xs leading-6 text-[var(--text-secondary)]">
-                احتفظ برقم الطلب التالي للمتابعة من أي جهاز:{' '}
+                احتفظ برقم الطلب التالي للمتابعة:{' '}
                 <strong
                   dir="ltr"
                   className="inline-block rounded-lg bg-[var(--surface-card)] px-2 py-0.5 font-black text-[var(--brand-primary)] dark:text-[var(--brand-accent)]"
@@ -213,6 +235,27 @@ export function MyOrdersPage() {
                   {navState.newlyCreatedOrderCode}
                 </strong>
               </p>
+              {navState.newlyCreatedTrackingToken && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-[11px]">
+                  <span className="font-bold text-[var(--text-secondary)]">
+                    رمز التتبع السري (يُعرض مرة واحدة):
+                  </span>
+                  <code
+                    dir="ltr"
+                    className="break-all font-mono text-[10px] font-bold text-[var(--text-primary)]"
+                  >
+                    {navState.newlyCreatedTrackingToken}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyTrackingToken()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-muted)] px-2 py-1 text-[10px] font-bold text-[var(--text-primary)]"
+                  >
+                    <Copy className="h-3 w-3" />
+                    <span>{copiedToken ? 'تم النسخ' : 'نسخ'}</span>
+                  </button>
+                </div>
+              )}
               <a
                 href={createdWhatsAppUrl}
                 target="_blank"
@@ -257,35 +300,49 @@ export function MyOrdersPage() {
           </h2>
         </div>
 
-        <form onSubmit={handleCrossDeviceLookup} className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
-          <input
-            type="text"
-            dir="ltr"
-            value={lookupCode}
-            onChange={(e) => setLookupCode(e.target.value)}
-            placeholder="AWN-1001"
-            aria-label="رقم الطلب"
-            className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-left text-xs font-bold uppercase text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] sm:col-span-4 sm:text-sm"
-            required
-          />
-          <input
-            type="tel"
-            dir="ltr"
-            inputMode="tel"
-            value={lookupPhone}
-            onChange={(e) => setLookupPhone(e.target.value)}
-            placeholder="رقم الجوال (77...)"
-            aria-label="رقم الجوال المرتبط بالطلب"
-            className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-left text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] sm:col-span-5 sm:text-sm"
-            required
-          />
-          <button
-            type="submit"
-            disabled={lookupLoading}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[var(--brand-primary)] px-4 py-2.5 text-xs font-black text-white transition hover:bg-[var(--brand-primary-hover)] disabled:opacity-60 sm:col-span-3"
-          >
-            {lookupLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <span>بحث</span>}
-          </button>
+        <form onSubmit={handleCrossDeviceLookup} className="space-y-2.5">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <input
+              type="text"
+              dir="ltr"
+              value={lookupCode}
+              onChange={(e) => setLookupCode(e.target.value)}
+              placeholder="رقم الطلب (مثل AWN-7K4M9X)"
+              aria-label="رقم الطلب"
+              className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-left text-xs font-bold uppercase text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] sm:text-sm"
+              required
+            />
+            <input
+              type="tel"
+              dir="ltr"
+              inputMode="tel"
+              value={lookupPhone}
+              onChange={(e) => setLookupPhone(e.target.value)}
+              placeholder="رقم الجوال (77...)"
+              aria-label="رقم الجوال المرتبط بالطلب"
+              className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-left text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] sm:text-sm"
+              required
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+            <input
+              type="text"
+              dir="ltr"
+              value={lookupToken}
+              onChange={(e) => setLookupToken(e.target.value)}
+              placeholder="رمز التتبع السري للطلب"
+              aria-label="رمز التتبع السري للطلب"
+              className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-left text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] sm:col-span-9 sm:text-sm"
+              required
+            />
+            <button
+              type="submit"
+              disabled={lookupLoading}
+              className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[var(--brand-primary)] px-4 py-2.5 text-xs font-black text-white transition hover:bg-[var(--brand-primary-hover)] disabled:opacity-60 sm:col-span-3"
+            >
+              {lookupLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <span>بحث</span>}
+            </button>
+          </div>
         </form>
 
         {lookupError && (
@@ -300,16 +357,19 @@ export function MyOrdersPage() {
         )}
 
         {isDemoMode && (
-          <p className="mt-2.5 text-[11px] font-medium text-[var(--text-secondary)]">
-            للتجربة في وضع المعاينة: جرّب البحث عن{' '}
+          <p className="mt-2.5 text-[11px] font-medium leading-5 text-[var(--text-secondary)]">
+            للتجربة المحلية: رقم الطلب{' '}
             <code dir="ltr" className="rounded bg-[var(--surface-muted)] px-1 font-bold">
               AWN-1003
             </code>{' '}
-            مع{' '}
+            — الجوال{' '}
             <code dir="ltr" className="rounded bg-[var(--surface-muted)] px-1 font-bold">
               770001122
             </code>{' '}
-            (طلب مسعّر جاهز للموافقة).
+            — رمز التتبع{' '}
+            <code dir="ltr" className="break-all rounded bg-[var(--surface-muted)] px-1 text-[10px] font-bold">
+              50000000-0000-4000-8000-000000000003
+            </code>
           </p>
         )}
       </section>

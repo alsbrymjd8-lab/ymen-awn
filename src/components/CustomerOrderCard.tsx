@@ -567,16 +567,9 @@ export function CustomerOrderCard({
                 </p>
               )}
             </div>
-
-            {view.customer_rating === null && !showRatingForm && (
-              <button
-                type="button"
-                onClick={() => setShowRatingForm(true)}
-                className="w-full rounded-2xl bg-[var(--brand-primary)] px-4 py-3 text-xs font-black text-white transition hover:bg-[var(--brand-primary-hover)] sm:text-sm"
-              >
-                تأكيد انتهاء العمل وتقييم الخدمة
-              </button>
-            )}
+            <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+              سيظهر خيار تأكيد الإنجاز وتقييم الخدمة فور إبلاغ مقدّم الخدمة بانتهاء العمل.
+            </p>
           </div>
         )}
 
@@ -587,9 +580,24 @@ export function CustomerOrderCard({
           </p>
         )}
 
-        {/* نموذج التقييم المشترك (confirmed / pending_admin_review) */}
+        {/* نموذج التقييم (pending_admin_review / completed فقط — مرة واحدة) */}
+        {(view.status === 'pending_admin_review' || view.status === 'completed') &&
+          view.customer_rating === null &&
+          !view.rated_at &&
+          !showRatingForm &&
+          view.status === 'completed' && (
+            <button
+              type="button"
+              onClick={() => setShowRatingForm(true)}
+              className="w-full rounded-2xl border border-[var(--brand-accent)]/40 bg-[var(--brand-accent-soft)] px-4 py-2.5 text-xs font-black text-[var(--brand-primary)] transition hover:opacity-90 dark:text-[var(--brand-accent)]"
+            >
+              تقييم الخدمة
+            </button>
+          )}
         {showRatingForm &&
-          (view.status === 'confirmed' || view.status === 'pending_admin_review') && (
+          view.customer_rating === null &&
+          !view.rated_at &&
+          (view.status === 'pending_admin_review' || view.status === 'completed') && (
             <div className="space-y-3 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] p-4">
               <p className="text-xs font-black text-[var(--text-primary)]">
                 تقييم الخدمة (1 – 5 نجوم)
