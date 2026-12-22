@@ -1,0 +1,809 @@
+import { requireSupabase } from '../lib/supabase';
+import type {
+  AdminManageUserAction,
+  AdminManageUserResult,
+  AdminOrderUpdateInput,
+  AdminWorkerUpdateInput,
+  AgentWorkerSummary,
+  AppSettings,
+  AuthSession,
+  CreatedOrderReceipt,
+  CreateOrderV2Input,
+  CustomerOrderTrackingView,
+  DataAdapter,
+  District,
+  Governorate,
+  OrderRecord,
+  Profile,
+  RegisterWorkerV2Input,
+  StorageBucketName,
+  Trade,
+  TradeCategory,
+  UpdateAppSettingsInput,
+  UserRole,
+  WorkerDashboardData,
+  WorkerNotification,
+  WorkerRecord,
+  WorkerSelfUpdateInput,
+  WorkerStatusV2,
+} from '../types';
+import { canonicalYemeniPhone, resolveAuthEmail } from '../utils/authIdentity';
+
+function randomPathSegment(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
+async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
+  const response = await fetch(dataUrl);
+  return response.blob();
+}
+
+async function uploadToPrivateBucket(
+  bucket: StorageBucketName,
+  folder: string,
+  fileInput: File | Blob | string | null | undefined
+): Promise<string | null> {
+  if (!fileInput) return null;
+  if (typeof fileInput === 'string' && !fileInput.startsWith('data:')) {
+    return fileInput;
+  }
+
+  const client = requireSupabase();
+  let blob: Blob;
+  let ext = 'jpg';
+
+  if (typeof fileInput === 'string') {
+    blob = await dataUrlToBlob(fileInput);
+    const mimeMatch = fileInput.match(/^data:image\/([a-zA-Z0-9+]+);/);
+    if (mimeMatch) ext = mimeMatch[1] === 'jpeg' ? 'jpg' : mimeMatch[1];
+  } else {
+    blob = fileInput;
+    if (fileInput instanceof File && fileInput.name.includes('.')) {
+      ext = fileInput.name.split('.').pop()?.toLowerCase() ?? 'jpg';
+    } else if (blob.type.startsWith('image/')) {
+      const sub = blob.type.split('/')[1];
+      ext = sub === 'jpeg' ? 'jpg' : sub || 'jpg';
+    }
+  }
+
+  const path = `${folder}/${randomPathSegment()}.${ext}`;
+  const { error } = await client.storage.from(bucket).upload(path, blob, {
+    upsert: false,
+    contentType: blob.type || 'image/jpeg',
+  });
+
+  if (error) {
+    throw new Error(`فشل رفع الملف (${error.message})`);
+  }
+
+  return path;
+}
+
+async function buildAuthSession(
+  userId: string,
+  email: string
+): Promise<AuthSession | null> {
+  const client = requireSupabase();
+  const { data: profile, error } = await client
+    .from('profiles')
+    .select('id, full_name, phone, role, is_active, created_at')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (error || !profile || !profile.is_active) {
+    return null;
+  }
+
+  return {
+    userId,
+    email,
+    profile: profile as Profile,
+    isDemoSession: false,
+  };
+}
+
+/**
+ * Live Supabase Data Adapter (Postgres + Auth + Storage Signed URLs + RPC + Realtime).
+ * Used automatically when VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are configured.
+ * Contains zero demo shortcuts or hardcoded passwords.
+ */
+export const supabaseAdapter: DataAdapter = {
+  mode: 'supabase',
+
+  // ---------------- Auth ----------------
+  async getSession(): Promise<AuthSession | null> {
+    const client = requireSupabase();
+    const { data, error } = await client.auth.getSession();
+    if (error || !data.session?.user) return null;
+    return buildAuthSession(
+      data.session.user.id,
+      data.session.user.email ?? ''
+    );
+  },
+
+  async signInWithIdentifier(
+    identifier: string,
+    password: string,
+    roleHint?: UserRole
+  ): Promise<AuthSession> {
+    const client = requireSupabase();
+    const email = resolveAuthEmail(identifier, roleHint);
+    const { data, error } = await client.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (error || !data.user) {
+      throw new Error('بيانات الدخول غير صحيحة أو الحساب غير مفعّل.');
+    }
+
+    const session = await buildAuthSession(
+      data.user.id,
+      data.user.email ?? email
+    );
+    if (!session) {
+      await client.auth.signOut();
+      throw new Error('تم تعطيل هذا الحساب أو لم يتم إعداد صلاحياته بعد.');
+    }
+    return session;
+  },
+
+  async signOut(): Promise<void> {
+    const client = requireSupabase();
+    await client.auth.signOut();
+  },
+
+  onAuthStateChange(callback: (session: AuthSession | null) => void): () => void {
+    const client = requireSupabase();
+    const { data } = client.auth.onAuthStateChange((_event, rawSession) => {
+      if (!rawSession?.user) {
+        callback(null);
+        return;
+      }
+      void buildAuthSession(
+        rawSession.user.id,
+        rawSession.user.email ?? ''
+      ).then(callback);
+    });
+    return () => {
+      data.subscription.unsubscribe();
+    };
+  },
+
+  // ---------------- Catalogs & Settings ----------------
+  async getGovernorates(includeInactive = false): Promise<Governorate[]> {
+    const client = requireSupabase();
+    let query = client
+      .from('governorates')
+      .select('id, name, is_active, sort_order')
+      .order('sort_order', { ascending: true });
+    if (!includeInactive) query = query.eq('is_active', true);
+
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return (data ?? []) as Governorate[];
+  },
+
+  async getDistricts(
+    governorateId?: string,
+    includeInactive = false
+  ): Promise<District[]> {
+    const client = requireSupabase();
+    let query = client
+      .from('districts')
+      .select('id, governorate_id, name, is_active, sort_order')
+      .order('sort_order', { ascending: true });
+    if (governorateId) query = query.eq('governorate_id', governorateId);
+    if (!includeInactive) query = query.eq('is_active', true);
+
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return (data ?? []) as District[];
+  },
+
+  async getTradeCategories(): Promise<TradeCategory[]> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('trade_categories')
+      .select('id, name, sort_order')
+      .order('sort_order', { ascending: true });
+    if (error) throw new Error(error.message);
+    return (data ?? []) as TradeCategory[];
+  },
+
+  async getTrades(categoryId?: string, includeInactive = false): Promise<Trade[]> {
+    const client = requireSupabase();
+    let query = client
+      .from('trades')
+      .select('id, category_id, name, is_featured, is_active, sort_order')
+      .order('sort_order', { ascending: true });
+    if (categoryId) query = query.eq('category_id', categoryId);
+    if (!includeInactive) query = query.eq('is_active', true);
+
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return (data ?? []) as Trade[];
+  },
+
+  async getSettings(): Promise<AppSettings> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('settings')
+      .select('*')
+      .eq('id', 1)
+      .single();
+    if (error) throw new Error(error.message);
+    return data as AppSettings;
+  },
+
+  async updateSettings(patch: UpdateAppSettingsInput): Promise<AppSettings> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('settings')
+      .update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('id', 1)
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    const updated = data as AppSettings;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('awn-settings-updated', { detail: updated })
+      );
+    }
+    return updated;
+  },
+
+  // ---------------- Public / Customer Orders & RPCs ----------------
+  async createOrder(input: CreateOrderV2Input): Promise<CreatedOrderReceipt> {
+    const client = requireSupabase();
+    const orderPhotoPath = await uploadToPrivateBucket(
+      'order-files',
+      'orders',
+      input.order_photo_file
+    );
+
+    const { data, error } = await client.rpc('create_public_order', {
+      p_customer_name: input.customer_name.trim(),
+      p_customer_phone: canonicalYemeniPhone(input.customer_phone),
+      p_governorate_id: input.governorate_id,
+      p_district_id: input.district_id ?? null,
+      p_custom_area_text: input.custom_area_text?.trim() || null,
+      p_customer_address_notes: input.customer_address_notes.trim(),
+      p_trade_id: input.trade_id ?? null,
+      p_custom_trade_text: input.custom_trade_text?.trim() || null,
+      p_details: input.details.trim(),
+      p_trade_extra_answers: input.trade_extra_answers ?? null,
+      p_preferred_time: input.preferred_time.trim(),
+      p_is_emergency: Boolean(input.is_emergency),
+      p_order_photo_path: orderPhotoPath,
+    });
+
+    if (error) throw new Error(error.message);
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row) throw new Error('تعذّر إنشاء الطلب، يرجى المحاولة مرة أخرى.');
+    return row as CreatedOrderReceipt;
+  },
+
+  async getOrderForCustomer(
+    orderCode: string,
+    trackingToken: string | null,
+    phone: string
+  ): Promise<CustomerOrderTrackingView | null> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('get_order_for_customer', {
+      p_order_code: orderCode.trim().toUpperCase(),
+      p_tracking_token: trackingToken?.trim() || null,
+      p_phone: canonicalYemeniPhone(phone),
+    });
+    if (error) throw new Error(error.message);
+    if (!data) return null;
+    const row = Array.isArray(data) ? data[0] : data;
+    return (row as CustomerOrderTrackingView | undefined) ?? null;
+  },
+
+  async acceptQuoteAndSubmitPayment({
+    orderCode,
+    trackingToken,
+    phone,
+    disclaimerAccepted,
+    receiptFile,
+  }): Promise<boolean> {
+    if (!disclaimerAccepted) {
+      throw new Error('يجب الموافقة على الشروط وإخلاء المسؤولية قبل إرسال السند.');
+    }
+    const client = requireSupabase();
+    const receiptPath = await uploadToPrivateBucket(
+      'order-files',
+      'receipts',
+      receiptFile
+    );
+    if (!receiptPath) {
+      throw new Error('يرجى إرفاق صورة سند التحويل.');
+    }
+
+    const { data, error } = await client.rpc('accept_quote_and_submit_payment', {
+      p_order_code: orderCode.trim().toUpperCase(),
+      p_tracking_token: trackingToken.trim(),
+      p_phone: canonicalYemeniPhone(phone),
+      p_disclaimer_accepted: true,
+      p_receipt_path: receiptPath,
+    });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  },
+
+  async rejectQuoteOrCancelBeforePayment({
+    orderCode,
+    trackingToken,
+    phone,
+    reason,
+  }): Promise<boolean> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('reject_quote_or_cancel_before_payment', {
+      p_order_code: orderCode.trim().toUpperCase(),
+      p_tracking_token: trackingToken.trim(),
+      p_phone: canonicalYemeniPhone(phone),
+      p_reason: reason.trim(),
+    });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  },
+
+  async submitCustomerCompletionAndRating({
+    orderCode,
+    trackingToken,
+    phone,
+    rating,
+    feedback,
+  }): Promise<boolean> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('submit_customer_completion_and_rating', {
+      p_order_code: orderCode.trim().toUpperCase(),
+      p_tracking_token: trackingToken.trim(),
+      p_phone: canonicalYemeniPhone(phone),
+      p_rating: Math.min(5, Math.max(1, Math.round(rating))),
+      p_feedback: feedback?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  },
+
+  // ---------------- Workers ----------------
+  async registerWorker(
+    input: RegisterWorkerV2Input
+  ): Promise<{ id: string; status: WorkerStatusV2 }> {
+    const client = requireSupabase();
+    const normalizedPhone = canonicalYemeniPhone(input.phone);
+
+    // Optional self-signup account creation when password is supplied (no SMS/OTP).
+    let authUserId: string | null = null;
+    if (input.password && input.password.trim().length >= 6 && !input.registered_by_agent_id) {
+      const email = resolveAuthEmail(normalizedPhone, 'worker');
+      const { data: signUpData, error: signUpErr } = await client.auth.signUp({
+        email,
+        password: input.password.trim(),
+        options: {
+          data: {
+            full_name: input.full_name.trim(),
+            role: 'worker',
+          },
+        },
+      });
+      if (signUpErr) {
+        throw new Error(`تعذّر إنشاء حساب الدخول: ${signUpErr.message}`);
+      }
+      authUserId = signUpData.user?.id ?? null;
+    }
+
+    const idFrontPath = await uploadToPrivateBucket(
+      'worker-docs',
+      'id-front',
+      input.id_front_file
+    );
+    const idBackPath = await uploadToPrivateBucket(
+      'worker-docs',
+      'id-back',
+      input.id_back_file
+    );
+
+    const workPhotoPaths: string[] = [];
+    for (const item of input.work_photo_files ?? []) {
+      const path = await uploadToPrivateBucket('worker-docs', 'work-photos', item);
+      if (path) workPhotoPaths.push(path);
+    }
+
+    const { data, error } = await client
+      .from('workers')
+      .insert({
+        auth_user_id: authUserId,
+        full_name: input.full_name.trim(),
+        trade_ids: input.trade_ids,
+        trades_custom: (input.trades_custom ?? []).map((t) => t.trim()).filter(Boolean),
+        experience_years: Math.max(0, Math.round(input.experience_years || 0)),
+        phone: normalizedPhone,
+        alt_phones: (input.alt_phones ?? [])
+          .map(canonicalYemeniPhone)
+          .filter(Boolean),
+        governorate_id: input.governorate_id,
+        district_id: input.district_id ?? null,
+        custom_area_text: input.custom_area_text?.trim() || null,
+        exact_address_landmarks: input.exact_address_landmarks.trim(),
+        home_origin: input.home_origin.trim(),
+        id_doc_type: input.id_doc_type,
+        id_front_path: idFrontPath ?? '',
+        id_back_path: idBackPath,
+        work_photo_paths: workPhotoPaths,
+        status: 'pending_review',
+        registered_by_agent_id: input.registered_by_agent_id ?? null,
+        registered_by_agent_name: input.registered_by_agent_name ?? null,
+      })
+      .select('id, status')
+      .single();
+
+    if (error) throw new Error(error.message);
+    return data as { id: string; status: WorkerStatusV2 };
+  },
+
+  async getAgentWorkersSummary(): Promise<AgentWorkerSummary[]> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('agent_workers_summary')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data ?? []) as AgentWorkerSummary[];
+  },
+
+  async getWorkerDashboardData(): Promise<WorkerDashboardData | null> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('get_worker_dashboard_data');
+    if (error) throw new Error(error.message);
+    return (data as WorkerDashboardData | null) ?? null;
+  },
+
+  async updateWorkerOwnProfile(patch: WorkerSelfUpdateInput): Promise<boolean> {
+    const client = requireSupabase();
+    const { data: userData } = await client.auth.getUser();
+    if (!userData.user) return false;
+
+    const allowedPatch: WorkerSelfUpdateInput = {};
+    if (patch.is_available_today !== undefined) {
+      allowedPatch.is_available_today = patch.is_available_today;
+    }
+    if (patch.trade_ids !== undefined) allowedPatch.trade_ids = patch.trade_ids;
+    if (patch.trades_custom !== undefined) {
+      allowedPatch.trades_custom = patch.trades_custom;
+    }
+    if (patch.work_photo_paths !== undefined) {
+      allowedPatch.work_photo_paths = patch.work_photo_paths;
+    }
+    if (patch.fcm_tokens !== undefined) allowedPatch.fcm_tokens = patch.fcm_tokens;
+
+    const { error } = await client
+      .from('workers')
+      .update(allowedPatch)
+      .eq('auth_user_id', userData.user.id);
+    if (error) throw new Error(error.message);
+    return true;
+  },
+
+  async uploadWorkerWorkPhoto(file: File | Blob | string): Promise<string> {
+    const path = await uploadToPrivateBucket('worker-docs', 'work-photos', file);
+    if (!path) throw new Error('تعذّر رفع صورة العمل.');
+    return path;
+  },
+
+  async workerMarkOrderDone(orderId: string): Promise<boolean> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('worker_mark_order_done', {
+      p_order_id: orderId,
+    });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  },
+
+  async markNotificationRead(notificationId: string): Promise<void> {
+    const client = requireSupabase();
+    const { error } = await client
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('id', notificationId);
+    if (error) throw new Error(error.message);
+  },
+
+  subscribeToWorkerNotifications(
+    workerId: string,
+    onNotification: (notification: WorkerNotification) => void
+  ): () => void {
+    const client = requireSupabase();
+    const channel = client
+      .channel(`worker-notifications-${workerId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `worker_id=eq.${workerId}`,
+        },
+        (payload) => {
+          onNotification(payload.new as WorkerNotification);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void client.removeChannel(channel);
+    };
+  },
+
+  // ---------------- Admin Operations ----------------
+  async listAllWorkers(): Promise<WorkerRecord[]> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('workers')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data ?? []) as WorkerRecord[];
+  },
+
+  async adminUpdateWorker(
+    workerId: string,
+    patch: AdminWorkerUpdateInput
+  ): Promise<WorkerRecord> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('workers')
+      .update(patch)
+      .eq('id', workerId)
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as WorkerRecord;
+  },
+
+  async listAllOrders(): Promise<OrderRecord[]> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('orders')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data ?? []) as OrderRecord[];
+  },
+
+  async adminUpdateOrder(
+    orderId: string,
+    patch: AdminOrderUpdateInput
+  ): Promise<OrderRecord> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('orders')
+      .update(patch)
+      .eq('id', orderId)
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as OrderRecord;
+  },
+
+  async listProfiles(): Promise<Profile[]> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('profiles')
+      .select('id, full_name, phone, role, is_active, created_at')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data ?? []) as Profile[];
+  },
+
+  async adminManageUser(
+    payload: AdminManageUserAction
+  ): Promise<AdminManageUserResult> {
+    const client = requireSupabase();
+    const { data, error } = await client.functions.invoke('admin-manage-users', {
+      body: payload,
+    });
+    if (error) throw new Error(error.message);
+    return data as AdminManageUserResult;
+  },
+
+  async createNotification(params: {
+    worker_id: string;
+    order_id?: string | null;
+    title: string;
+    body: string;
+  }): Promise<WorkerNotification> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('notifications')
+      .insert({
+        worker_id: params.worker_id,
+        order_id: params.order_id ?? null,
+        title: params.title.trim(),
+        body: params.body.trim(),
+      })
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as WorkerNotification;
+  },
+
+  async sendWorkerPush(params: {
+    worker_id: string;
+    title: string;
+    body: string;
+    order_id?: string | null;
+  }): Promise<{ ok: boolean; sent?: number; message?: string }> {
+    const client = requireSupabase();
+    const { data, error } = await client.functions.invoke('send-worker-push', {
+      body: params,
+    });
+    if (error) {
+      return { ok: false, message: error.message };
+    }
+    return (data as { ok: boolean; sent?: number; message?: string }) ?? { ok: true };
+  },
+
+  async updateOwnPassword(newPassword: string): Promise<void> {
+    const client = requireSupabase();
+    const { error } = await client.auth.updateUser({ password: newPassword });
+    if (error) throw new Error(error.message);
+  },
+
+  async upsertGovernorate(input: {
+    id?: string;
+    name: string;
+    is_active: boolean;
+    sort_order: number;
+  }): Promise<Governorate> {
+    const client = requireSupabase();
+    if (input.id) {
+      const { data, error } = await client
+        .from('governorates')
+        .update({
+          name: input.name.trim(),
+          is_active: input.is_active,
+          sort_order: input.sort_order,
+        })
+        .eq('id', input.id)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      return data as Governorate;
+    }
+    const { data, error } = await client
+      .from('governorates')
+      .insert({
+        name: input.name.trim(),
+        is_active: input.is_active,
+        sort_order: input.sort_order,
+      })
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as Governorate;
+  },
+
+  async upsertDistrict(input: {
+    id?: string;
+    governorate_id: string;
+    name: string;
+    is_active: boolean;
+    sort_order: number;
+  }): Promise<District> {
+    const client = requireSupabase();
+    if (input.id) {
+      const { data, error } = await client
+        .from('districts')
+        .update({
+          governorate_id: input.governorate_id,
+          name: input.name.trim(),
+          is_active: input.is_active,
+          sort_order: input.sort_order,
+        })
+        .eq('id', input.id)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      return data as District;
+    }
+    const { data, error } = await client
+      .from('districts')
+      .insert({
+        governorate_id: input.governorate_id,
+        name: input.name.trim(),
+        is_active: input.is_active,
+        sort_order: input.sort_order,
+      })
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as District;
+  },
+
+  async upsertTradeCategory(input: {
+    id?: string;
+    name: string;
+    sort_order: number;
+  }): Promise<TradeCategory> {
+    const client = requireSupabase();
+    if (input.id) {
+      const { data, error } = await client
+        .from('trade_categories')
+        .update({ name: input.name.trim(), sort_order: input.sort_order })
+        .eq('id', input.id)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      return data as TradeCategory;
+    }
+    const { data, error } = await client
+      .from('trade_categories')
+      .insert({ name: input.name.trim(), sort_order: input.sort_order })
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as TradeCategory;
+  },
+
+  async upsertTrade(input: {
+    id?: string;
+    category_id: string;
+    name: string;
+    is_featured: boolean;
+    is_active: boolean;
+    sort_order: number;
+  }): Promise<Trade> {
+    const client = requireSupabase();
+    if (input.id) {
+      const { data, error } = await client
+        .from('trades')
+        .update({
+          category_id: input.category_id,
+          name: input.name.trim(),
+          is_featured: input.is_featured,
+          is_active: input.is_active,
+          sort_order: input.sort_order,
+        })
+        .eq('id', input.id)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      return data as Trade;
+    }
+    const { data, error } = await client
+      .from('trades')
+      .insert({
+        category_id: input.category_id,
+        name: input.name.trim(),
+        is_featured: input.is_featured,
+        is_active: input.is_active,
+        sort_order: input.sort_order,
+      })
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as Trade;
+  },
+
+  // ---------------- Storage Signed URLs ----------------
+  async getSignedFileUrl(
+    bucket: StorageBucketName,
+    path: string,
+    expiresInSeconds = 300
+  ): Promise<string | null> {
+    if (!path) return null;
+    const client = requireSupabase();
+    const { data, error } = await client.storage
+      .from(bucket)
+      .createSignedUrl(path, expiresInSeconds);
+    if (error) return null;
+    return data?.signedUrl ?? null;
+  },
+};

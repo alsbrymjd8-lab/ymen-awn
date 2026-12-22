@@ -3,16 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0F172A" />
+    <meta name="theme-color" content="#D6192C" />
     <meta
       name="description"
-      content="يمن عون - منصة طلب خدمات الأعمال اليدوية والصيانة والمقاولات في اليمن: مرنج، مبلط، نظافة، زجاج، إخراج مخلفات، سباك، كهربائي، ومقاول موثوق."
+      content="عون - منصة طلب خدمات الأعمال اليدوية والصيانة والتشطيبات في اليمن: تنظيف، دهان، بلاط، سباكة، كهرباء، طاقة شمسية وطوارئ 24 ساعة."
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="يمن عون" />
-    <link rel="icon" type="image/png" href="/favicon.png" />
-    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <meta name="apple-mobile-web-app-title" content="عون" />
+    <link rel="icon" type="image/png" href="/assets/awn-logo.png" />
+    <link rel="alternate icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/assets/awn-logo.png" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -20,9 +21,24 @@
       href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Tajawal:wght@400;500;700;800&display=swap"
       rel="stylesheet"
     />
-    <title>يمن عون | خدمات الأعمال اليدوية والصيانة في اليمن</title>
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('awn-theme') || 'system';
+          var prefersDark =
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = mode === 'dark' || (mode === 'system' && prefersDark);
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#0E1014' : '#D6192C');
+        } catch (e) {}
+      })();
+    </script>
+    <title>عون | خدمات الأعمال اليدوية والصيانة الموثوقة</title>
   </head>
-  <body class="bg-[#F8FAFC] text-[#0F172A] antialiased selection:bg-amber-200 selection:text-slate-900">
+  <body class="bg-[var(--surface-bg)] text-[var(--text-primary)] antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

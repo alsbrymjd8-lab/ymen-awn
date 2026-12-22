@@ -1,17 +1,23 @@
 {
-  "name": "يمن عون - خدمات الأعمال اليدوية والصيانة في اليمن",
-  "short_name": "يمن عون",
-  "description": "اطلب مرنج، مبلط، عامل نظافة، زجاج، إخراج مخلفات، أو مقاول موثوق لباب بيتك بسرعة وأمان في اليمن.",
+  "name": "عون - خدمات الأعمال اليدوية والصيانة في اليمن",
+  "short_name": "عون",
+  "description": "اطلب عامل نظافة، تنظيف خزانات، مرنّج، مبلّط، سباك، كهربائي أو فني طاقة شمسية موثوق في اليمن.",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F8FAFC",
-  "theme_color": "#0F172A",
+  "background_color": "#F4F5F7",
+  "theme_color": "#D6192C",
   "categories": ["utilities", "business", "lifestyle"],
   "icons": [
+    {
+      "src": "/assets/awn-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "/icons/icon-192.png",
       "sizes": "192x192",

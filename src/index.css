@@ -1,18 +1,97 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================================
+   نظام ألوان منصة «عون» 2.0 (CSS Custom Properties)
+   الهوية الرسمية: الأحمر القرمزي (#D6192C) + الفحمي الداكن (#22252A)
+   يدعم الوضعين الفاتح والداكن تلقائياً حسب prefers-color-scheme أو التبديل اليدوي
+   ============================================================================ */
+
+:root {
+  /* ألوان الهوية — الوضع الفاتح */
+  --brand-primary: #D6192C;
+  --brand-primary-hover: #BE1526;
+  --brand-primary-soft: rgba(214, 25, 44, 0.1);
+  --brand-secondary: #22252A;
+  --brand-secondary-hover: #2F333A;
+  --brand-secondary-soft: rgba(34, 37, 42, 0.08);
+  --brand-accent: #D6192C;
+  --brand-accent-hover: #BE1526;
+  --brand-accent-soft: rgba(214, 25, 44, 0.1);
+  --brand-emergency: #B50F20;
+  --brand-emergency-hover: #970C1A;
+  --brand-emergency-soft: rgba(181, 15, 32, 0.11);
+
+  /* أسطح ونصوص الوضع الفاتح */
+  --surface-bg: #F4F5F7;
+  --surface-card: #FFFFFF;
+  --surface-elevated: #FFFFFF;
+  --surface-muted: #ECEEF2;
+  --text-primary: #1A1D21;
+  --text-secondary: #6F7782;
+  --border-soft: #E6E8EC;
+  --nav-bg: rgba(255, 255, 255, 0.94);
+  --shadow-card: 0 2px 12px rgba(26, 29, 33, 0.05);
+  --shadow-float: 0 10px 30px rgba(26, 29, 33, 0.16);
+}
+
+.dark {
+  /* ألوان الهوية — الوضع الداكن */
+  --brand-primary: #E52B3E;
+  --brand-primary-hover: #F04153;
+  --brand-primary-soft: rgba(229, 43, 62, 0.18);
+  --brand-secondary: #2C313A;
+  --brand-secondary-hover: #383E49;
+  --brand-secondary-soft: rgba(44, 49, 58, 0.55);
+  --brand-accent: #E52B3E;
+  --brand-accent-hover: #F04153;
+  --brand-accent-soft: rgba(229, 43, 62, 0.18);
+  --brand-emergency: #C91D2E;
+  --brand-emergency-hover: #DC2A3C;
+  --brand-emergency-soft: rgba(201, 29, 46, 0.2);
+
+  /* أسطح ونصوص الوضع الداكن */
+  --surface-bg: #0E1014;
+  --surface-card: #181B22;
+  --surface-elevated: #1F232C;
+  --surface-muted: #222630;
+  --text-primary: #F2F4F7;
+  --text-secondary: #9BA3B0;
+  --border-soft: #272B35;
+  --nav-bg: rgba(24, 27, 34, 0.94);
+  --shadow-card: 0 2px 14px rgba(0, 0, 0, 0.38);
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.58);
+}
+
 @layer base {
   html {
-    font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
+    font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     scroll-behavior: smooth;
-    background-color: #F8FAFC;
-    color: #0F172A;
+    background-color: var(--surface-bg);
+    color: var(--text-primary);
   }
 
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #F8FAFC;
-    color: #0F172A;
+    background-color: var(--surface-bg);
+    color: var(--text-primary);
     -webkit-tap-highlight-color: transparent;
+    transition: background-color 180ms ease, color 180ms ease;
   }
+
+  ::selection {
+    background-color: var(--brand-primary);
+    color: #FFFFFF;
+  }
+}
+
+/* إخفاء شريط التمرير الأفقي في شريط المميزات */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

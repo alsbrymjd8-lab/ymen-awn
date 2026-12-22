@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">يمن عون</string>
-    <string name="title_activity_main">يمن عون</string>
+    <string name="app_name">عون</string>
+    <string name="title_activity_main">عون</string>
     <string name="package_name">com.awn.yemen</string>
     <string name="custom_url_scheme">com.awn.yemen</string>
 </resources>

@@ -1,11 +1,20 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BottomNav } from './components/BottomNav';
+import { DemoPreviewBanner } from './components/DemoPreviewBanner';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
+import { OfflineBanner } from './components/OfflineBanner';
+import { ThemeProvider } from './context/ThemeContext';
 import { AdminPage } from './pages/AdminPage';
+import { AgentPage } from './pages/AgentPage';
 import { HomePage } from './pages/HomePage';
+import { MyOrdersPage } from './pages/MyOrdersPage';
 import { OrderPage } from './pages/OrderPage';
 import { RegisterWorkerPage } from './pages/RegisterWorkerPage';
+import { ServicesPage } from './pages/ServicesPage';
+import { WorkerDashboardPage } from './pages/WorkerDashboardPage';
+import { WorkerLoginPage } from './pages/WorkerLoginPage';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -17,22 +26,32 @@ function ScrollToTop() {
 
 export function App() {
   return (
-    <BrowserRouter>
-      <ScrollToTop />
-      <div className="flex min-h-screen flex-col bg-[#F8FAFC] text-[#0F172A]">
-        <Header />
-        <main className="flex-1">
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/order" element={<OrderPage />} />
-            <Route path="/register-worker" element={<RegisterWorkerPage />} />
-            <Route path="/admin" element={<AdminPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </main>
-        <Footer />
-      </div>
-    </BrowserRouter>
+    <ThemeProvider>
+      <BrowserRouter>
+        <ScrollToTop />
+        <div className="flex min-h-screen flex-col bg-[var(--surface-bg)] text-[var(--text-primary)]">
+          <OfflineBanner />
+          <DemoPreviewBanner />
+          <Header />
+          <main className="flex-1">
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/services" element={<ServicesPage />} />
+              <Route path="/order" element={<OrderPage />} />
+              <Route path="/my-orders" element={<MyOrdersPage />} />
+              <Route path="/worker" element={<WorkerDashboardPage />} />
+              <Route path="/worker/login" element={<WorkerLoginPage />} />
+              <Route path="/register-worker" element={<RegisterWorkerPage />} />
+              <Route path="/agent" element={<AgentPage />} />
+              <Route path="/admin" element={<AdminPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </main>
+          <Footer />
+          <BottomNav />
+        </div>
+      </BrowserRouter>
+    </ThemeProvider>
   );
 }
 

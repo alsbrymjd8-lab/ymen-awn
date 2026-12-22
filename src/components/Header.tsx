@@ -1,102 +1,199 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { Download, UserPlus, Wrench } from 'lucide-react';
-import { dataService } from '../services/dataService';
-import { isRunningInsideApp } from '../utils/platform';
+import { Link, NavLink } from 'react-router-dom';
+import {
+  Bell,
+  Download,
+  MessageCircle,
+  Plus,
+} from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { dataAdapter } from '../services/dataService';
+import { buildWhatsAppUrl } from '../utils/phone';
 import { ApkDownloadModal } from './ApkDownloadModal';
+import { Logo } from './Logo';
+import { OrderModeSheet } from './OrderModeSheet';
+import { ThemeToggle } from './ThemeToggle';
+
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 12) return 'صباح الخير';
+  if (hour >= 12 && hour < 17) return 'طاب يومك';
+  return 'مساء الخير';
+}
 
 export function Header() {
   const [isApkModalOpen, setIsApkModalOpen] = useState(false);
-  const [apkUrl, setApkUrl] = useState(() => dataService.getSettings().apkDownloadUrl);
-  const [insideApp] = useState(() => isRunningInsideApp());
-  const location = useLocation();
+  const [isOrderSheetOpen, setIsOrderSheetOpen] = useState(false);
+  const [apkUrl, setApkUrl] = useState('');
+  const [supportPhone, setSupportPhone] = useState('774347612');
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [isNativeApp] = useState(() => Capacitor.isNativePlatform());
+  const greeting = getGreeting();
 
   useEffect(() => {
-    const syncSettings = () => {
-      setApkUrl(dataService.getSettings().apkDownloadUrl);
+    let active = true;
+
+    const loadHeaderData = async () => {
+      try {
+        const settings = await dataAdapter.getSettings();
+        if (!active) return;
+        setApkUrl(settings.apk_download_url);
+        setSupportPhone(settings.whatsapp_number || '774347612');
+      } catch {
+        // Keep safe defaults
+      }
+
+      try {
+        const session = await dataAdapter.getSession();
+        if (!active || !session || session.profile.role !== 'worker') {
+          setUnreadCount(0);
+          return;
+        }
+        const dash = await dataAdapter.getWorkerDashboardData();
+        if (!active || !dash) {
+          setUnreadCount(0);
+          return;
+        }
+        setUnreadCount(dash.notifications.filter((n) => !n.is_read).length);
+      } catch {
+        if (active) setUnreadCount(0);
+      }
     };
-    window.addEventListener('awn-settings-updated', syncSettings);
-    return () => window.removeEventListener('awn-settings-updated', syncSettings);
+
+    void loadHeaderData();
+
+    const unsubAuth = dataAdapter.onAuthStateChange(() => {
+      void loadHeaderData();
+    });
+
+    const handleSettingsUpdated = () => {
+      void loadHeaderData();
+    };
+    window.addEventListener('awn-settings-updated', handleSettingsUpdated);
+
+    return () => {
+      active = false;
+      unsubAuth();
+      window.removeEventListener('awn-settings-updated', handleSettingsUpdated);
+    };
   }, []);
 
-  const isOrderPage = location.pathname === '/order';
-  const isRegisterPage = location.pathname === '/register-worker';
+  const supportUrl = buildWhatsAppUrl(
+    supportPhone,
+    'السلام عليكم فريق عون، لدي استفسار بخصوص خدمات المنصة.'
+  );
+
+  const desktopLinkClass = ({ isActive }: { isActive: boolean }) =>
+    `inline-flex h-9 items-center rounded-xl px-3 text-sm font-bold transition ${
+      isActive
+        ? 'bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]'
+        : 'text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)]'
+    }`;
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-[#0F172A] text-white shadow-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3">
-          {/* Brand Logo */}
+      <header className="sticky top-0 z-40 border-b border-[var(--border-soft)] bg-[var(--nav-bg)] backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
+          {/* اليمين: الشعار + عون + تحية قصيرة */}
           <Link
             to="/"
-            className="flex shrink-0 items-center gap-2.5 transition hover:opacity-90"
-            aria-label="الصفحة الرئيسية - يمن عون"
+            className="flex min-w-0 shrink-0 items-center gap-2.5 transition hover:opacity-90"
+            aria-label="الصفحة الرئيسية — عون"
           >
-            <img
-              src="/logo.png"
-              alt="شعار يمن عون"
-              className="h-10 w-10 shrink-0 rounded-xl border border-amber-400/35 bg-[#10182B] object-cover shadow-sm sm:h-11 sm:w-11"
-            />
-            <div className="leading-tight">
-              <span className="block text-base font-black tracking-tight text-white sm:text-xl">
-                يمن عون
+            <Logo size="md" />
+            <div className="min-w-0 leading-tight">
+              <span className="block text-base font-black tracking-tight text-[var(--brand-primary)] dark:text-white sm:text-lg">
+                عون
               </span>
-              <span className="block text-[10px] font-medium text-slate-300 sm:text-[11px]">
-                خدمات موثوقة لباب بيتك
+              <span className="block truncate text-[11px] font-medium text-[var(--text-secondary)]">
+                {greeting}
               </span>
             </div>
           </Link>
 
-          {/* Header Actions */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-            {!insideApp && (
+          {/* الوسط (للشاشات الكبيرة فقط): نفس روابط الشريط السفلي بدون تكرار مزعج */}
+          <nav
+            aria-label="روابط سطح المكتب"
+            className="hidden items-center gap-1 md:flex"
+          >
+            <NavLink to="/" end className={desktopLinkClass}>
+              الرئيسية
+            </NavLink>
+            <NavLink to="/services" className={desktopLinkClass}>
+              الخدمات
+            </NavLink>
+            <button
+              type="button"
+              onClick={() => setIsOrderSheetOpen(true)}
+              className="mx-1 inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3.5 text-sm font-extrabold text-white shadow-xs transition hover:bg-[var(--brand-primary-hover)] active:scale-95"
+            >
+              <Plus className="h-4 w-4 text-white" strokeWidth={2.6} />
+              <span>اطلب</span>
+            </button>
+            <NavLink to="/my-orders" className={desktopLinkClass}>
+              طلباتي
+            </NavLink>
+            <NavLink to="/worker" className={desktopLinkClass}>
+              حساب عامل
+            </NavLink>
+          </nav>
+
+          {/* اليسار: الإشعارات، واتساب الدعم، تبديل المظهر، تحميل APK */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <Link
+              to="/worker"
+              aria-label="الإشعارات"
+              title="الإشعارات"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--surface-muted)] text-[var(--text-primary)] transition hover:border-[var(--brand-accent)]/50 hover:text-[var(--brand-accent)]"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -left-1 -top-1 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[var(--brand-emergency)] px-1 text-[10px] font-black leading-[18px] text-white shadow-xs">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </Link>
+
+            <a
+              href={supportUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="واتساب الدعم"
+              title={`واتساب الدعم (${supportPhone})`}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-400"
+            >
+              <MessageCircle className="h-4 w-4" />
+            </a>
+
+            <ThemeToggle compact />
+
+            {!isNativeApp && (
               <button
                 type="button"
                 onClick={() => setIsApkModalOpen(true)}
-                className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#F59E0B] px-2.5 text-[11px] font-extrabold text-[#0F172A] shadow-xs transition hover:bg-amber-400 active:scale-[0.98] sm:h-10 sm:px-4 sm:text-sm"
+                className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[var(--brand-accent)] px-2.5 text-[11px] font-black text-white shadow-xs transition hover:bg-[var(--brand-accent-hover)] active:scale-95 sm:px-3.5 sm:text-xs"
               >
                 <Download className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-                <span className="hidden sm:inline">حمّل تطبيق الأندرويد</span>
-                <span className="sm:hidden">حمّل التطبيق</span>
+                <span className="hidden sm:inline">تحميل APK</span>
+                <span className="sm:hidden">APK</span>
               </button>
             )}
-
-            {insideApp && (
-              <Link
-                to="/order"
-                className={`inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-extrabold transition sm:h-10 sm:px-4 sm:text-sm ${
-                  isOrderPage
-                    ? 'bg-amber-400 text-[#0F172A]'
-                    : 'bg-[#F59E0B] text-[#0F172A] hover:bg-amber-400'
-                }`}
-              >
-                <Wrench className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-                <span>اطلب خدمة</span>
-              </Link>
-            )}
-
-            <Link
-              to="/register-worker"
-              className={`inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-[11px] font-bold transition sm:h-10 sm:px-4 sm:text-sm ${
-                isRegisterPage
-                  ? 'border-amber-400 bg-slate-800 text-amber-300'
-                  : 'border-slate-600 bg-slate-800/90 text-white hover:border-amber-400/60 hover:bg-slate-800'
-              }`}
-            >
-              <UserPlus className="h-3.5 w-3.5 shrink-0 text-[#F59E0B] sm:h-4 sm:w-4" />
-              <span>سجّل كعامل</span>
-            </Link>
           </div>
         </div>
       </header>
 
-      {!insideApp && (
+      {!isNativeApp && (
         <ApkDownloadModal
           isOpen={isApkModalOpen}
           onClose={() => setIsApkModalOpen(false)}
           apkUrl={apkUrl}
         />
       )}
+
+      <OrderModeSheet
+        isOpen={isOrderSheetOpen}
+        onClose={() => setIsOrderSheetOpen(false)}
+      />
     </>
   );
 }

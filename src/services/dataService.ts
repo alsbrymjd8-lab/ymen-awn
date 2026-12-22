@@ -1,7 +1,9 @@
+import { isDemoMode, isSupabaseConfigured } from '../lib/supabase';
 import { DEFAULT_SETTINGS, SEED_ORDERS, SEED_WORKERS } from '../data/seedData';
 import type {
   CreateOrderInput,
   CreateWorkerInput,
+  DataAdapter,
   OrderStatus,
   PlatformSettings,
   ServiceOrder,
@@ -9,13 +11,40 @@ import type {
   WorkerStatus,
 } from '../types';
 import { normalizeYemeniPhone } from '../utils/phone';
+import { demoAdapter } from './demoAdapter';
+import { supabaseAdapter } from './supabaseAdapter';
+
+/**
+ * Active v2.0 Data Adapter.
+ * Automatically uses Supabase when VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY are valid,
+ * and falls back safely to the IndexedDB-backed Demo Preview Adapter otherwise.
+ */
+export const dataAdapter: DataAdapter = isSupabaseConfigured
+  ? supabaseAdapter
+  : demoAdapter;
+
+export { isDemoMode, isSupabaseConfigured };
+
+/**
+ * Resets demo IndexedDB state. Only callable when running in Demo Preview Mode.
+ */
+export async function resetDemoPreviewState(): Promise<void> {
+  if (!isDemoMode) return;
+  await demoAdapter.resetAllDemoData();
+}
+
+// ============================================================================
+// @deprecated v1 Legacy Compatibility Layer
+// Kept temporarily so existing Phase-0 UI pages remain buildable until Phase 2.
+// Note: No hardcoded admin password exists anywhere in this module.
+// ============================================================================
 
 const STORAGE_KEYS = {
   INITIALIZED: 'awn_initialized_v1',
   ORDERS: 'awn_orders_v1',
   WORKERS: 'awn_workers_v1',
   SETTINGS: 'awn_settings_v1',
-  ADMIN_AUTH: 'awn_admin_auth_v1',
+  DEMO_ROLE: 'awn_demo_session_role_v2',
 } as const;
 
 function readJson<T>(key: string, fallback: T): T {
@@ -29,7 +58,11 @@ function readJson<T>(key: string, fallback: T): T {
 }
 
 function writeJson<T>(key: string, value: T): void {
-  localStorage.setItem(key, JSON.stringify(value));
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Avoid crashing if localStorage quota is exhausted in legacy screens.
+  }
 }
 
 function ensureSeeded(): void {
@@ -39,7 +72,11 @@ function ensureSeeded(): void {
   writeJson(STORAGE_KEYS.WORKERS, SEED_WORKERS);
   writeJson(STORAGE_KEYS.ORDERS, SEED_ORDERS);
   writeJson(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
-  localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
+  try {
+    localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function generateOrderId(existingOrders: ServiceOrder[]): string {
@@ -60,11 +97,11 @@ function generateWorkerId(existingWorkers: Worker[]): string {
   return `WRK-${maxNum + 1}`;
 }
 
-/**
- * Unified local data layer designed for drop-in replacement with Supabase later
- * without modifying UI components.
- */
+/** @deprecated Use `dataAdapter` for all v2.0 operations. */
 export const dataService = {
+  adapter: dataAdapter,
+  isDemoMode,
+
   // ---------------- Orders ----------------
   getOrders(): ServiceOrder[] {
     ensureSeeded();
@@ -189,15 +226,23 @@ export const dataService = {
   // ---------------- Settings ----------------
   getSettings(): PlatformSettings {
     ensureSeeded();
-    return readJson<PlatformSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
+    const stored = readJson<Partial<PlatformSettings>>(
+      STORAGE_KEYS.SETTINGS,
+      DEFAULT_SETTINGS
+    );
+    return {
+      adminWhatsapp: stored.adminWhatsapp || DEFAULT_SETTINGS.adminWhatsapp,
+      apkDownloadUrl:
+        stored.apkDownloadUrl !== undefined
+          ? stored.apkDownloadUrl
+          : DEFAULT_SETTINGS.apkDownloadUrl,
+    };
   },
 
   updateSettings(patch: Partial<PlatformSettings>): PlatformSettings {
     ensureSeeded();
     const current = this.getSettings();
     const next: PlatformSettings = {
-      ...current,
-      ...patch,
       adminWhatsapp: patch.adminWhatsapp
         ? normalizeYemeniPhone(patch.adminWhatsapp)
         : current.adminWhatsapp,
@@ -211,30 +256,35 @@ export const dataService = {
     return next;
   },
 
-  // ---------------- Admin Auth ----------------
+  // ---------------- Demo Session Helpers ----------------
   isAdminAuthenticated(): boolean {
-    return sessionStorage.getItem(STORAGE_KEYS.ADMIN_AUTH) === 'true';
+    if (!isDemoMode) return false;
+    return sessionStorage.getItem(STORAGE_KEYS.DEMO_ROLE) === 'admin';
   },
 
-  loginAdmin(password: string): boolean {
-    const settings = this.getSettings();
-    const valid = password.trim() === settings.adminPassword;
-    if (valid) {
-      sessionStorage.setItem(STORAGE_KEYS.ADMIN_AUTH, 'true');
-    }
-    return valid;
+  enterDemoAdmin(): boolean {
+    if (!isDemoMode) return false;
+    sessionStorage.setItem(STORAGE_KEYS.DEMO_ROLE, 'admin');
+    return true;
   },
 
   logoutAdmin(): void {
-    sessionStorage.removeItem(STORAGE_KEYS.ADMIN_AUTH);
+    sessionStorage.removeItem(STORAGE_KEYS.DEMO_ROLE);
+    void dataAdapter.signOut();
   },
 
   // ---------------- Demo Reset ----------------
   resetDemoData(): void {
+    if (!isDemoMode) return;
     writeJson(STORAGE_KEYS.WORKERS, SEED_WORKERS);
     writeJson(STORAGE_KEYS.ORDERS, SEED_ORDERS);
     writeJson(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
-    localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
+    try {
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
+    } catch {
+      // ignore
+    }
+    void demoAdapter.resetAllDemoData();
     window.dispatchEvent(
       new CustomEvent('awn-settings-updated', { detail: DEFAULT_SETTINGS })
     );

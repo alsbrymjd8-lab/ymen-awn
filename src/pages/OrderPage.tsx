@@ -1,412 +1,815 @@
-import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ArrowRight,
-  CalendarClock,
+  Camera,
   CheckCircle2,
-  ImagePlus,
+  Clock,
+  Zap,
+  Info,
+  Loader2,
   MapPin,
   MessageCircle,
   Phone,
+  Send,
   Trash2,
   User,
   Wrench,
 } from 'lucide-react';
-import { getCategoryLabel, SERVICE_CATEGORIES } from '../data/categories';
-import { dataService } from '../services/dataService';
-import type { PreferredTime, ServiceCategoryId, ServiceOrder } from '../types';
+import { dataAdapter } from '../services/dataService';
+import type { District, Governorate, Trade, TradeCategory } from '../types';
+import { canonicalYemeniPhone, isValidCanonicalYemeniPhone } from '../utils/authIdentity';
+import { saveCustomerOrderRef } from '../utils/customerOrdersStorage';
 import { compressImageToBase64 } from '../utils/image';
-import { buildWhatsAppUrl, formatDisplayPhone, isValidYemeniPhone } from '../utils/phone';
+import { buildWhatsAppUrl } from '../utils/phone';
 
-const PREFERRED_TIMES: PreferredTime[] = ['اليوم', 'غداً', 'خلال هذا الأسبوع'];
+const CUSTOM_TRADE_VALUE = '__custom__';
 
-function isValidCategory(value: string | null): value is ServiceCategoryId {
-  return SERVICE_CATEGORIES.some((cat) => cat.id === value);
+const NORMAL_PREFERRED_TIMES = [
+  'اليوم',
+  'غداً صباحاً',
+  'غداً مساءً',
+  'خلال هذا الأسبوع',
+];
+
+function isOutsideRegularHours(): boolean {
+  const hour = new Date().getHours();
+  return hour < 5 || hour >= 22;
+}
+
+function getHelperKind(tradeName: string): 'tank' | 'cleaning' | 'debris' | 'general_worker' | null {
+  if (!tradeName) return null;
+  if (tradeName.includes('خزانات مياه')) return 'tank';
+  if (tradeName.includes('نوافذ') || tradeName.includes('شقق') || tradeName.includes('أحواش')) {
+    return 'cleaning';
+  }
+  if (tradeName.includes('مخلفات')) return 'debris';
+  if (tradeName.includes('عامل حر')) return 'general_worker';
+  return null;
 }
 
 export function OrderPage() {
   const [searchParams] = useSearchParams();
-  const initialCategoryParam = searchParams.get('category');
-  const [trackedCategoryParam, setTrackedCategoryParam] = useState(initialCategoryParam);
+  const navigate = useNavigate();
 
-  const [profession, setProfession] = useState<ServiceCategoryId>(() =>
-    isValidCategory(initialCategoryParam) ? initialCategoryParam : 'painter'
+  const initialTradeParam = searchParams.get('trade') ?? '';
+  const initialEmergency =
+    searchParams.get('emergency') === 'true' || searchParams.get('emergency') === '1';
+  const initialCustom =
+    searchParams.get('custom') === 'true' || searchParams.get('custom') === '1';
+
+  // Catalogs & Settings
+  const [categories, setCategories] = useState<TradeCategory[]>([]);
+  const [trades, setTrades] = useState<Trade[]>([]);
+  const [governorates, setGovernorates] = useState<Governorate[]>([]);
+  const [districts, setDistricts] = useState<District[]>([]);
+  const [supportPhone, setSupportPhone] = useState('774347612');
+  const [emergencyNote, setEmergencyNote] = useState('');
+  const [loadingCatalogs, setLoadingCatalogs] = useState(true);
+
+  // Form state
+  const [selectedTradeId, setSelectedTradeId] = useState<string>(
+    initialCustom ? CUSTOM_TRADE_VALUE : initialTradeParam
   );
-  const [location, setLocation] = useState('');
-  const [description, setDescription] = useState('');
-  const [image, setImage] = useState<string | undefined>(undefined);
-  const [preferredTime, setPreferredTime] = useState<PreferredTime>('اليوم');
+  const [customTradeText, setCustomTradeText] = useState('');
+  const [isEmergency, setIsEmergency] = useState(initialEmergency);
+  const [details, setDetails] = useState('');
+  const [extraAnswers, setExtraAnswers] = useState<Record<string, string>>({});
+
+  // Photo
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
+  const [compressingPhoto, setCompressingPhoto] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Location & time
+  const [governorateId, setGovernorateId] = useState('');
+  const [districtId, setDistrictId] = useState('');
+  const [useManualArea, setUseManualArea] = useState(false);
+  const [customAreaText, setCustomAreaText] = useState('');
+  const [addressNotes, setAddressNotes] = useState('');
+  const [preferredTime, setPreferredTime] = useState(
+    initialEmergency ? 'فوري (خلال 1–2 ساعة)' : 'اليوم'
+  );
+
+  // Contact (no account / no password / no OTP)
   const [customerName, setCustomerName] = useState('');
-  const [customerWhatsapp, setCustomerWhatsapp] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
 
-  const [isCompressing, setIsCompressing] = useState(false);
+  // Status
   const [errorMsg, setErrorMsg] = useState('');
-  const [submittedOrder, setSubmittedOrder] = useState<ServiceOrder | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  if (initialCategoryParam !== trackedCategoryParam) {
-    setTrackedCategoryParam(initialCategoryParam);
-    if (isValidCategory(initialCategoryParam)) {
-      setProfession(initialCategoryParam);
-    }
-  }
+  const outsideHours = isOutsideRegularHours();
 
-  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      dataAdapter.getTradeCategories(),
+      dataAdapter.getTrades(),
+      dataAdapter.getGovernorates(),
+      dataAdapter.getDistricts(),
+      dataAdapter.getSettings(),
+    ])
+      .then(([cats, tradeList, govs, dists, settings]) => {
+        if (!active) return;
+        setCategories(cats);
+        setTrades(tradeList);
+        setGovernorates(govs);
+        setDistricts(dists);
+        setSupportPhone(settings.whatsapp_number || '774347612');
+        setEmergencyNote(settings.emergency_note || '');
+
+        const defaultGov =
+          govs.find((g) => g.name.includes('أمانة العاصمة')) ?? govs[0];
+        if (defaultGov) {
+          setGovernorateId(defaultGov.id);
+        }
+
+        if (initialTradeParam && !initialCustom) {
+          const exists = tradeList.some((t) => t.id === initialTradeParam);
+          if (exists) {
+            setSelectedTradeId(initialTradeParam);
+          }
+        }
+      })
+      .catch(() => {
+        if (active) setErrorMsg('تعذّر تحميل قائمة الخدمات والمناطق، يرجى إعادة المحاولة.');
+      })
+      .finally(() => {
+        if (active) setLoadingCatalogs(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [initialTradeParam, initialCustom]);
+
+  const filteredDistricts = useMemo(
+    () => districts.filter((d) => d.governorate_id === governorateId),
+    [districts, governorateId]
+  );
+
+  const selectedTrade = useMemo(
+    () => trades.find((t) => t.id === selectedTradeId) ?? null,
+    [trades, selectedTradeId]
+  );
+
+  const helperKind = selectedTrade ? getHelperKind(selectedTrade.name) : null;
+
+  const handleToggleEmergency = (next: boolean) => {
+    setIsEmergency(next);
+    setPreferredTime(next ? 'فوري (خلال 1–2 ساعة)' : 'اليوم');
+  };
+
+  const handleTradeChange = (value: string) => {
+    setSelectedTradeId(value);
+    setExtraAnswers({});
+  };
+
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setErrorMsg('');
-    setIsCompressing(true);
+    setCompressingPhoto(true);
     try {
-      const compressed = await compressImageToBase64(file, 900, 0.72);
-      setImage(compressed);
+      const compressed = await compressImageToBase64(file, 1024, 0.76);
+      setPhotoDataUrl(compressed);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'تعذر تحميل الصورة');
+      setErrorMsg(err instanceof Error ? err.message : 'تعذّر معالجة الصورة.');
     } finally {
-      setIsCompressing(false);
-      e.target.value = '';
+      setCompressingPhoto(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
-    if (!location.trim()) {
-      setErrorMsg('يرجى كتابة المدينة والمديرية أو الحي');
+    const isCustom = selectedTradeId === CUSTOM_TRADE_VALUE;
+    if (!selectedTradeId) {
+      setErrorMsg('يرجى اختيار نوع الخدمة المطلوبة.');
       return;
     }
-    if (!description.trim()) {
-      setErrorMsg('يرجى كتابة وصف مختصر للعمل المطلوب');
+    if (isCustom && customTradeText.trim().length < 3) {
+      setErrorMsg('يرجى كتابة وصف مختصر للخدمة المطلوبة في الحقل المخصص.');
       return;
     }
-    if (!customerName.trim()) {
-      setErrorMsg('يرجى كتابة اسمك الكريم');
+    if (details.trim().length < 5) {
+      setErrorMsg('يرجى كتابة تفاصيل أوضح عن الطلب (5 أحرف على الأقل).');
       return;
     }
-    if (!isValidYemeniPhone(customerWhatsapp)) {
-      setErrorMsg('يرجى إدخال رقم واتساب يمني صحيح (9 أرقام يبدأ بـ 77 أو 78 أو 73 أو 71 أو 70)');
+    if (!governorateId) {
+      setErrorMsg('يرجى اختيار المحافظة.');
+      return;
+    }
+    if (useManualArea && customAreaText.trim().length < 2) {
+      setErrorMsg('يرجى كتابة اسم الحي أو المنطقة يدوياً.');
+      return;
+    }
+    if (!useManualArea && !districtId) {
+      setErrorMsg('يرجى اختيار المديرية أو تفعيل الإدخال اليدوي للمنطقة.');
+      return;
+    }
+    if (customerName.trim().length < 2) {
+      setErrorMsg('يرجى إدخال اسمك الكامل أو اسم التواصل.');
+      return;
+    }
+    if (!isValidCanonicalYemeniPhone(customerPhone)) {
+      setErrorMsg('يرجى إدخال رقم جوال يمني صحيح (9 أرقام تبدأ بـ 77/78/73/71/70).');
       return;
     }
 
-    const created = dataService.createOrder({
-      profession,
-      location,
-      description,
-      image,
-      preferredTime,
-      customerName,
-      customerWhatsapp,
-    });
-    setSubmittedOrder(created);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const cleanedExtras = Object.entries(extraAnswers).reduce<Record<string, unknown>>(
+      (acc, [key, val]) => {
+        if (val.trim()) acc[key] = val.trim();
+        return acc;
+      },
+      {}
+    );
+
+    setSubmitting(true);
+    try {
+      const normalizedPhone = canonicalYemeniPhone(customerPhone);
+      const receipt = await dataAdapter.createOrder({
+        customer_name: customerName.trim(),
+        customer_phone: normalizedPhone,
+        governorate_id: governorateId,
+        district_id: useManualArea ? null : districtId || null,
+        custom_area_text: useManualArea ? customAreaText.trim() : null,
+        customer_address_notes: addressNotes.trim(),
+        trade_id: isCustom ? null : selectedTradeId,
+        custom_trade_text: isCustom ? customTradeText.trim() : null,
+        details: details.trim(),
+        trade_extra_answers: Object.keys(cleanedExtras).length ? cleanedExtras : null,
+        preferred_time: preferredTime,
+        is_emergency: isEmergency,
+        order_photo_file: photoDataUrl,
+      });
+
+      saveCustomerOrderRef({
+        order_code: receipt.order_code,
+        tracking_token: receipt.tracking_token,
+        phone: normalizedPhone,
+        created_at: receipt.created_at,
+      });
+
+      navigate('/my-orders', {
+        replace: true,
+        state: {
+          newlyCreatedOrderCode: receipt.order_code,
+          newlyCreatedPhone: normalizedPhone,
+        },
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'حدث خطأ أثناء إرسال الطلب، يرجى المحاولة مرة أخرى.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  if (submittedOrder) {
-    const settings = dataService.getSettings();
-    const whatsappMessage = [
-      `السلام عليكم إدارة يمن عون، أرسلت طلباً جديداً برقم: ${submittedOrder.id}`,
-      `المهنة المطلوبة: ${getCategoryLabel(submittedOrder.profession)}`,
-      `الموقع: ${submittedOrder.location}`,
-      `الموعد المفضل: ${submittedOrder.preferredTime}`,
-      `الاسم: ${submittedOrder.customerName}`,
-      `الوصف: ${submittedOrder.description}`,
-    ].join('\n');
-
-    const adminWaUrl = buildWhatsAppUrl(settings.adminWhatsapp, whatsappMessage);
-
-    return (
-      <div className="mx-auto max-w-xl px-4 py-10 sm:px-6">
-        <div className="rounded-3xl border border-emerald-200 bg-white p-6 text-center shadow-sm sm:p-8">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600">
-            <CheckCircle2 className="h-9 w-9" />
-          </div>
-
-          <h1 className="mt-4 text-2xl font-black text-[#0F172A]">
-            تم استلام طلبك بنجاح!
-          </h1>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            ستقوم إدارة يمن عون بمراجعة طلبك والتواصل معك عبر الواتساب لترشيح أفضل معلم مناسب في منطقتك.
-          </p>
-
-          <div className="mt-5 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 text-right">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <span className="text-xs font-bold text-slate-500">رقم الطلب</span>
-              <span
-                dir="ltr"
-                className="rounded-lg bg-[#0F172A] px-3 py-1 text-sm font-extrabold text-[#F59E0B]"
-              >
-                {submittedOrder.id}
-              </span>
-            </div>
-            <dl className="mt-3 space-y-2 text-sm">
-              <div className="flex justify-between gap-3">
-                <dt className="text-slate-500">الخدمة:</dt>
-                <dd className="font-bold text-[#0F172A]">
-                  {getCategoryLabel(submittedOrder.profession)}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-slate-500">الموقع:</dt>
-                <dd className="font-bold text-[#0F172A]">{submittedOrder.location}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-slate-500">الموعد المفضل:</dt>
-                <dd className="font-bold text-[#0F172A]">{submittedOrder.preferredTime}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-slate-500">رقم التواصل:</dt>
-                <dd dir="ltr" className="font-bold text-[#0F172A]">
-                  {formatDisplayPhone(submittedOrder.customerWhatsapp)}
-                </dd>
-              </div>
-            </dl>
-          </div>
-
-          <div className="mt-6 flex flex-col gap-3">
-            <a
-              href={adminWaUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700"
-            >
-              <MessageCircle className="h-5 w-5" />
-              <span>تواصل سريع مع إدارة يمن عون عبر واتساب</span>
-            </a>
-
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setSubmittedOrder(null);
-                  setDescription('');
-                  setImage(undefined);
-                }}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-[#0F172A] transition hover:bg-slate-50"
-              >
-                طلب خدمة أخرى
-              </button>
-              <Link
-                to="/"
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F172A] px-4 py-3 text-sm font-bold text-white transition hover:bg-slate-800"
-              >
-                <ArrowRight className="h-4 w-4" />
-                <span>الرئيسية</span>
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const backupWhatsAppUrl = buildWhatsAppUrl(
+    supportPhone,
+    `السلام عليكم فريق عون، أحتاج مساعدة في طلب خدمة${
+      selectedTrade ? `: ${selectedTrade.name}` : customTradeText ? `: ${customTradeText}` : ''
+    }${isEmergency ? ' (طوارئ)' : ''}.`
+  );
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-10">
-      <div className="mb-6">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 transition hover:text-[#0F172A]"
-        >
-          <ArrowRight className="h-4 w-4" />
-          <span>العودة للرئيسية</span>
-        </Link>
-        <h1 className="mt-3 text-2xl font-black text-[#0F172A] sm:text-3xl">
+    <div className="mx-auto w-full max-w-2xl px-4 pb-28 pt-4 sm:px-6 sm:pt-6 md:pb-12">
+      <div className="mb-5">
+        <h1 className="text-xl font-black text-[var(--text-primary)] sm:text-2xl">
           طلب خدمة جديدة
         </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          املأ البيانات التالية بسرعة وبدون تسجيل حساب، وسنتولى ترشيح العامل المناسب لك.
+        <p className="mt-1 text-xs text-[var(--text-secondary)] sm:text-sm">
+          بدون تسجيل حساب أو كلمة مرور — أرسل تفاصيلك وسنتواصل معك بالسعر الموحد الشامل.
         </p>
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-5 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7"
-      >
-        {errorMsg && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-            {errorMsg}
+      {errorMsg && (
+        <div
+          role="alert"
+          className="mb-4 rounded-2xl border border-[var(--brand-emergency)]/35 bg-[var(--brand-emergency-soft)] px-4 py-3 text-xs font-bold leading-5 text-[var(--brand-emergency)] sm:text-sm"
+        >
+          {errorMsg}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {/* 1) نوع الخدمة */}
+        <section className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+              <Wrench className="h-4 w-4" />
+            </span>
+            <h2 className="text-sm font-black text-[var(--text-primary)] sm:text-base">
+              1. نوع الخدمة المطلوبة
+            </h2>
           </div>
-        )}
 
-        {/* Profession */}
-        <div>
-          <label
-            htmlFor="order-profession"
-            className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-[#0F172A]"
-          >
-            <Wrench className="h-4 w-4 text-[#F59E0B]" />
-            <span>المهنة المطلوبة</span>
-          </label>
           <select
-            id="order-profession"
-            value={profession}
-            onChange={(e) => setProfession(e.target.value as ServiceCategoryId)}
-            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-[#0F172A] outline-none transition focus:border-[#0F172A] focus:ring-2 focus:ring-amber-400/40"
+            aria-label="نوع الخدمة"
+            value={selectedTradeId}
+            onChange={(e) => handleTradeChange(e.target.value)}
+            disabled={loadingCatalogs}
+            className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-sm font-bold text-[var(--text-primary)] outline-none transition focus:border-[var(--brand-accent)]"
           >
-            {SERVICE_CATEGORIES.map((cat) => (
-              <option key={cat.id} value={cat.id}>
-                {cat.label}
-              </option>
+            <option value="">اختر الخدمة / المهنة...</option>
+            {categories.map((cat) => (
+              <optgroup key={cat.id} label={cat.name}>
+                {trades
+                  .filter((t) => t.category_id === cat.id)
+                  .map((trade) => (
+                    <option key={trade.id} value={trade.id}>
+                      {trade.name}
+                    </option>
+                  ))}
+              </optgroup>
             ))}
+            <option value={CUSTOM_TRADE_VALUE}>أخرى / تحديد يدوي</option>
           </select>
-        </div>
 
-        {/* Location */}
-        <div>
-          <label
-            htmlFor="order-location"
-            className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-[#0F172A]"
-          >
-            <MapPin className="h-4 w-4 text-[#F59E0B]" />
-            <span>المدينة والمديرية / الحي</span>
-          </label>
-          <input
-            id="order-location"
-            type="text"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            placeholder="مثال: صنعاء - حدة / شارع الستين، أو عدن - المنصورة"
-            className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-[#0F172A] placeholder:text-slate-400 outline-none transition focus:border-[#0F172A] focus:ring-2 focus:ring-amber-400/40"
-            required
-          />
-        </div>
-
-        {/* Description */}
-        <div>
-          <label
-            htmlFor="order-description"
-            className="mb-1.5 block text-sm font-bold text-[#0F172A]"
-          >
-            وصف مختصر للعمل المطلوب
-          </label>
-          <textarea
-            id="order-description"
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="مثلاً: دهان غرفتين وصالة، أو إخراج مخلفات بناء من الدور الثاني..."
-            className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-[#0F172A] placeholder:text-slate-400 outline-none transition focus:border-[#0F172A] focus:ring-2 focus:ring-amber-400/40"
-            required
-          />
-        </div>
-
-        {/* Optional Image */}
-        <div>
-          <span className="mb-1.5 block text-sm font-bold text-[#0F172A]">
-            صورة للمكان أو العمل <span className="text-xs font-normal text-slate-500">(اختياري)</span>
-          </span>
-
-          {image ? (
-            <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-2">
-              <img
-                src={image}
-                alt="معاينة الصورة المرفقة"
-                className="max-h-56 w-full rounded-xl object-cover"
+          {selectedTradeId === CUSTOM_TRADE_VALUE && (
+            <div className="mt-3">
+              <label
+                htmlFor="custom-trade"
+                className="mb-1.5 block text-xs font-bold text-[var(--text-primary)]"
+              >
+                اكتب نوع الخدمة المطلوبة
+              </label>
+              <input
+                id="custom-trade"
+                type="text"
+                value={customTradeText}
+                onChange={(e) => setCustomTradeText(e.target.value)}
+                placeholder="مثال: تركيب رفوف جدارية أو صيانة باب حديد..."
+                className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
               />
+            </div>
+          )}
+
+          {helperKind === 'general_worker' && (
+            <div className="mt-3 flex items-start gap-2 rounded-2xl border border-[var(--brand-accent)]/30 bg-[var(--brand-accent-soft)] px-3.5 py-2.5 text-xs font-bold leading-5 text-[var(--text-primary)]">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-accent)]" />
+              <span>ملاحظة: أدوات العمل البسيطة تكون على صاحب العمل.</span>
+            </div>
+          )}
+        </section>
+
+        {/* 2) خيار الطوارئ وتنبيه ساعات العمل */}
+        <section className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleToggleEmergency(false)}
+              className={`flex flex-col items-start gap-1 rounded-2xl border p-3.5 text-right transition ${
+                !isEmergency
+                  ? 'border-[var(--brand-primary)] bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-white'
+                  : 'border-[var(--border-soft)] bg-[var(--surface-bg)] text-[var(--text-secondary)]'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 text-xs font-black sm:text-sm">
+                <Clock className="h-4 w-4" />
+                <span>طلب عادي</span>
+              </span>
+              <span className="text-[11px] font-medium opacity-85">
+                5:00 ص – 10:00 م
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleToggleEmergency(true)}
+              className={`flex flex-col items-start gap-1 rounded-2xl border p-3.5 text-right transition ${
+                isEmergency
+                  ? 'border-[var(--brand-emergency)] bg-[var(--brand-emergency)] text-white shadow-xs'
+                  : 'border-[var(--border-soft)] bg-[var(--surface-bg)] text-[var(--text-secondary)] hover:border-[var(--brand-emergency)]/40'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 text-xs font-black sm:text-sm">
+                <Zap className="h-4 w-4 fill-current" />
+                <span>طلب طوارئ 24 ساعة</span>
+              </span>
+              <span className="text-[11px] font-medium opacity-90">
+                وصول خلال ساعة إلى ساعتين
+              </span>
+            </button>
+          </div>
+
+          {isEmergency && (
+            <p className="mt-3 rounded-2xl border border-[var(--brand-emergency)]/25 bg-[var(--brand-emergency-soft)] px-3.5 py-2.5 text-xs font-bold leading-5 text-[var(--brand-emergency)]">
+              رسوم خدمة الطوارئ أعلى قليلاً لتوفير عامل مستعجل على مدار 24 ساعة.
+              {emergencyNote ? ` (${emergencyNote})` : ''}
+            </p>
+          )}
+
+          {outsideHours && !isEmergency && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft)] px-3.5 py-2.5 text-xs font-semibold leading-5 text-[var(--text-primary)]">
+              <p className="flex-1">
+                أنت تتصفح خارج أوقات العمل العادية (5:00 ص – 10:00 م). سيتم متابعة طلبك فور بدء الدوام.
+              </p>
               <button
                 type="button"
-                onClick={() => setImage(undefined)}
-                className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-100"
+                onClick={() => handleToggleEmergency(true)}
+                className="shrink-0 rounded-xl bg-[var(--brand-emergency)] px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-[var(--brand-emergency-hover)]"
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>حذف الصورة</span>
+                تحويل لطوارئ
               </button>
             </div>
-          ) : (
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-[#F8FAFC] px-4 py-6 text-center transition hover:border-[#F59E0B] hover:bg-amber-50/40">
-              <ImagePlus className="h-7 w-7 text-slate-400" />
-              <span className="mt-2 text-xs font-bold text-slate-700">
-                {isCompressing ? 'جاري ضغط الصورة...' : 'اضغط لرفع صورة توضيحية (تُضغط تلقائياً)'}
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleImageChange}
-                className="hidden"
-                disabled={isCompressing}
-              />
-            </label>
           )}
-        </div>
+        </section>
 
-        {/* Preferred Time */}
-        <div>
-          <span className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
-            <CalendarClock className="h-4 w-4 text-[#F59E0B]" />
-            <span>الموعد المفضل</span>
-          </span>
-          <div className="grid grid-cols-3 gap-2.5">
-            {PREFERRED_TIMES.map((timeOption) => {
-              const active = preferredTime === timeOption;
-              return (
-                <button
-                  key={timeOption}
-                  type="button"
-                  onClick={() => setPreferredTime(timeOption)}
-                  className={`rounded-xl border px-3 py-3 text-xs font-extrabold transition sm:text-sm ${
-                    active
-                      ? 'border-[#0F172A] bg-[#0F172A] text-[#F59E0B] shadow-xs'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                  }`}
+        {/* 3) الوصف + أسئلة مساعدة اختيارية + صورة */}
+        <section className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+          <label
+            htmlFor="order-details"
+            className="mb-2 block text-sm font-black text-[var(--text-primary)] sm:text-base"
+          >
+            2. تفاصيل الطلب
+          </label>
+          <textarea
+            id="order-details"
+            rows={3}
+            value={details}
+            onChange={(e) => setDetails(e.target.value)}
+            placeholder="اشرح باختصار ما المطلوب إنجازه لتقديم أدق سعر من أول مرة..."
+            className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-sm leading-6 text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
+          />
+
+          {/* أسئلة مساعدة اختيارية حسب المهنة */}
+          {helperKind === 'tank' && (
+            <div className="mt-3 grid grid-cols-1 gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] p-3.5 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                  نوع الخزان (اختياري)
+                </label>
+                <select
+                  value={extraAnswers.tank_type ?? ''}
+                  onChange={(e) =>
+                    setExtraAnswers((p) => ({ ...p, tank_type: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs font-bold text-[var(--text-primary)] outline-none"
                 >
-                  {timeOption}
+                  <option value="">غير محدد</option>
+                  <option value="أرضي">أرضي</option>
+                  <option value="علوي">علوي</option>
+                  <option value="أرضي وعلوي">كلاهما</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                  الحجم التقريبي (اختياري)
+                </label>
+                <input
+                  type="text"
+                  value={extraAnswers.tank_size ?? ''}
+                  onChange={(e) =>
+                    setExtraAnswers((p) => ({ ...p, tank_size: e.target.value }))
+                  }
+                  placeholder="مثلاً: 2000 لتر / برميل"
+                  className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                  هل يوجد ماء داخله؟
+                </label>
+                <select
+                  value={extraAnswers.has_water ?? ''}
+                  onChange={(e) =>
+                    setExtraAnswers((p) => ({ ...p, has_water: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs font-bold text-[var(--text-primary)] outline-none"
+                >
+                  <option value="">غير محدد</option>
+                  <option value="فارغ">فارغ</option>
+                  <option value="يوجد ماء قليل">يوجد ماء قليل</option>
+                  <option value="نصف ممتلئ أو أكثر">نصف ممتلئ أو أكثر</option>
+                </select>
+              </div>
+            </div>
+          )}
+
+          {helperKind === 'cleaning' && (
+            <div className="mt-3 grid grid-cols-1 gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] p-3.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                  عدد الغرف / النوافذ (اختياري)
+                </label>
+                <input
+                  type="text"
+                  value={extraAnswers.rooms_or_windows ?? ''}
+                  onChange={(e) =>
+                    setExtraAnswers((p) => ({ ...p, rooms_or_windows: e.target.value }))
+                  }
+                  placeholder="مثال: 3 غرف وصالة / 8 نوافذ"
+                  className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                  عدد الطوابق / الدور (اختياري)
+                </label>
+                <input
+                  type="text"
+                  value={extraAnswers.floors ?? ''}
+                  onChange={(e) =>
+                    setExtraAnswers((p) => ({ ...p, floors: e.target.value }))
+                  }
+                  placeholder="مثال: الدور الثاني"
+                  className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {helperKind === 'debris' && (
+            <div className="mt-3 grid grid-cols-1 gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] p-3.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                  الكمية التقريبية (اختياري)
+                </label>
+                <input
+                  type="text"
+                  value={extraAnswers.quantity ?? ''}
+                  onChange={(e) =>
+                    setExtraAnswers((p) => ({ ...p, quantity: e.target.value }))
+                  }
+                  placeholder="مثال: 20 كيس / حمولة دينا"
+                  className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                  رقم الدور (اختياري)
+                </label>
+                <input
+                  type="text"
+                  value={extraAnswers.floor ?? ''}
+                  onChange={(e) =>
+                    setExtraAnswers((p) => ({ ...p, floor: e.target.value }))
+                  }
+                  placeholder="مثال: الدور الثالث بدون مصعد"
+                  className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* صورة اختيارية */}
+          <div className="mt-3.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handlePhotoChange}
+              className="hidden"
+            />
+            {photoDataUrl ? (
+              <div className="relative overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)]">
+                <img
+                  src={photoDataUrl}
+                  alt="معاينة صورة الطلب"
+                  className="h-44 w-full object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => setPhotoDataUrl(null)}
+                  className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-xl bg-black/70 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-black"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>إزالة</span>
                 </button>
-              );
-            })}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={compressingPhoto}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-xs font-bold text-[var(--text-secondary)] transition hover:border-[var(--brand-accent)] hover:text-[var(--text-primary)]"
+              >
+                {compressingPhoto ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Camera className="h-4 w-4 text-[var(--brand-accent)]" />
+                )}
+                <span>
+                  {compressingPhoto
+                    ? 'جاري ضغط الصورة...'
+                    : 'إرفاق صورة توضيحية للمكان (اختياري)'}
+                </span>
+              </button>
+            )}
           </div>
-        </div>
+        </section>
 
-        {/* Customer Info */}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
+        {/* 4) الموقع والموعد المفضّل */}
+        <section className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+              <MapPin className="h-4 w-4" />
+            </span>
+            <h2 className="text-sm font-black text-[var(--text-primary)] sm:text-base">
+              3. الموقع والموعد المفضّل
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[var(--text-secondary)]">
+                المحافظة
+              </label>
+              <select
+                value={governorateId}
+                onChange={(e) => {
+                  setGovernorateId(e.target.value);
+                  setDistrictId('');
+                }}
+                className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-sm font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
+              >
+                {governorates.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-[var(--text-secondary)]">
+                  {useManualArea ? 'المنطقة / الحي يدوياً' : 'المديرية'}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setUseManualArea((prev) => !prev)}
+                  className="text-[11px] font-extrabold text-[var(--brand-accent)] hover:underline"
+                >
+                  {useManualArea ? 'اختيار من القائمة' : 'إدخال يدوي للحي'}
+                </button>
+              </div>
+              {useManualArea ? (
+                <input
+                  type="text"
+                  value={customAreaText}
+                  onChange={(e) => setCustomAreaText(e.target.value)}
+                  placeholder="مثال: حي بيت بوس / سعوان..."
+                  className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
+                />
+              ) : (
+                <select
+                  value={districtId}
+                  onChange={(e) => setDistrictId(e.target.value)}
+                  className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-sm font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
+                >
+                  <option value="">اختر المديرية...</option>
+                  {filteredDistricts.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3">
             <label
-              htmlFor="order-customer-name"
-              className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-[#0F172A]"
+              htmlFor="address-notes"
+              className="mb-1.5 block text-xs font-bold text-[var(--text-secondary)]"
             >
-              <User className="h-4 w-4 text-[#F59E0B]" />
-              <span>اسم العميل</span>
+              العلامة البارزة أو تفاصيل العنوان (خاصة بإدارة عون فقط)
             </label>
             <input
-              id="order-customer-name"
+              id="address-notes"
               type="text"
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              placeholder="الاسم الثلاثي أو الكنية"
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-[#0F172A] placeholder:text-slate-400 outline-none transition focus:border-[#0F172A] focus:ring-2 focus:ring-amber-400/40"
-              required
+              value={addressNotes}
+              onChange={(e) => setAddressNotes(e.target.value)}
+              placeholder="مثال: شارع حدة - خلف مسجد كذا - عمارة رقم..."
+              className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
             />
           </div>
 
-          <div>
-            <label
-              htmlFor="order-customer-phone"
-              className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-[#0F172A]"
-            >
-              <Phone className="h-4 w-4 text-[#F59E0B]" />
-              <span>رقم الواتساب</span>
-            </label>
-            <input
-              id="order-customer-phone"
-              type="tel"
-              inputMode="tel"
-              dir="ltr"
-              value={customerWhatsapp}
-              onChange={(e) => setCustomerWhatsapp(e.target.value)}
-              placeholder="77XXXXXXX"
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 text-left text-sm font-semibold text-[#0F172A] placeholder:text-slate-400 outline-none transition focus:border-[#0F172A] focus:ring-2 focus:ring-amber-400/40"
-              required
-            />
-            <p className="mt-1 text-[11px] text-slate-500">
-              رقم يمني يبدأ بـ 77 / 78 / 73 / 71 / 70
-            </p>
+          {!isEmergency && (
+            <div className="mt-3">
+              <span className="mb-1.5 block text-xs font-bold text-[var(--text-secondary)]">
+                الموعد المفضّل
+              </span>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {NORMAL_PREFERRED_TIMES.map((time) => (
+                  <button
+                    key={time}
+                    type="button"
+                    onClick={() => setPreferredTime(time)}
+                    className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                      preferredTime === time
+                        ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
+                        : 'border-[var(--border-soft)] bg-[var(--surface-bg)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {time}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 5) بيانات التواصل (بلا حساب / بلا كلمة مرور) */}
+        <section className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--brand-accent-soft)] text-[var(--brand-accent)]">
+              <User className="h-4 w-4" />
+            </span>
+            <h2 className="text-sm font-black text-[var(--text-primary)] sm:text-base">
+              4. بيانات التواصل
+            </h2>
           </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="customer-name"
+                className="mb-1.5 block text-xs font-bold text-[var(--text-secondary)]"
+              >
+                الاسم
+              </label>
+              <input
+                id="customer-name"
+                type="text"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                placeholder="مثال: أحمد محمد"
+                className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
+                required
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="customer-phone"
+                className="mb-1.5 block text-xs font-bold text-[var(--text-secondary)]"
+              >
+                رقم الجوال اليمني
+              </label>
+              <div className="relative">
+                <Phone className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]" />
+                <input
+                  id="customer-phone"
+                  type="tel"
+                  dir="ltr"
+                  inputMode="tel"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  placeholder="77XXXXXXX"
+                  className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] py-3 pl-4 pr-10 text-left text-sm font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
+                  required
+                />
+              </div>
+            </div>
+          </div>
+
+          <p className="mt-3 flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+            <span>لا نطلب منك تسجيل حساب أو كلمة مرور أو رمز تحقق.</span>
+          </p>
+        </section>
+
+        {/* أزرار الإرسال والتواصل الاحتياطي */}
+        <div className="space-y-2.5 pt-1">
+          <button
+            type="submit"
+            disabled={submitting || loadingCatalogs}
+            className={`flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-4 text-sm font-black shadow-[var(--shadow-float)] transition active:scale-[0.99] disabled:opacity-60 sm:text-base ${
+              isEmergency
+                ? 'bg-[var(--brand-emergency)] text-white hover:bg-[var(--brand-emergency-hover)]'
+                : 'bg-[var(--brand-primary)] text-white hover:bg-[var(--brand-primary-hover)]'
+            }`}
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin" />
+                <span>جاري إرسال الطلب...</span>
+              </>
+            ) : (
+              <>
+                <Send className="h-4.5 w-4.5 text-white" />
+                <span>{isEmergency ? 'إرسال طلب الطوارئ الآن' : 'إرسال الطلب الآن'}</span>
+              </>
+            )}
+          </button>
+
+          <a
+            href={backupWhatsAppUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-400"
+          >
+            <MessageCircle className="h-4 w-4" />
+            <span>أو تواصل مباشرة عبر واتساب الإدارة ({supportPhone})</span>
+          </a>
         </div>
-
-        <button
-          type="submit"
-          disabled={isCompressing}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#F59E0B] px-6 py-4 text-base font-black text-[#0F172A] shadow-md transition hover:bg-amber-400 active:scale-[0.99] disabled:opacity-60"
-        >
-          <span>إرسال الطلب الآن</span>
-        </button>
       </form>
     </div>
   );

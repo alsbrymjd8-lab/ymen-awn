@@ -1,155 +1,323 @@
 import { useState } from 'react';
-import { CheckCircle2, Link2, Phone, RotateCcw, Save } from 'lucide-react';
-import { dataService } from '../../services/dataService';
-import type { PlatformSettings } from '../../types';
+import {
+  CheckCircle2,
+  KeyRound,
+  Link2,
+  Loader2,
+  Phone,
+  RotateCcw,
+  Save,
+  Wallet,
+} from 'lucide-react';
+import { isDemoMode } from '../../lib/supabase';
+import { dataAdapter, resetDemoPreviewState } from '../../services/dataService';
+import type { AppSettings } from '../../types';
 import { isValidYemeniPhone } from '../../utils/phone';
 
 interface SettingsTabProps {
-  settings: PlatformSettings;
-  onRefresh: () => void;
+  settings: AppSettings;
+  onRefresh: () => Promise<void>;
 }
 
 export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
-  const [adminWhatsapp, setAdminWhatsapp] = useState(settings.adminWhatsapp);
-  const [apkDownloadUrl, setApkDownloadUrl] = useState(settings.apkDownloadUrl);
+  const [whatsappNumber, setWhatsappNumber] = useState(settings.whatsapp_number);
+  const [callPhone, setCallPhone] = useState(settings.call_phone);
+  const [workingHours, setWorkingHours] = useState(settings.working_hours_text);
+  const [emergencyHours, setEmergencyHours] = useState(settings.emergency_hours_text);
+  const [emergencyNote, setEmergencyNote] = useState(settings.emergency_note);
+  const [walletName, setWalletName] = useState(settings.payment_wallet_name);
+  const [walletNumber, setWalletNumber] = useState(settings.payment_wallet_number);
+  const [walletHolder, setWalletHolder] = useState(settings.payment_wallet_holder);
+  const [walletInstructions, setWalletInstructions] = useState(settings.payment_instructions);
+  const [apkDownloadUrl, setApkDownloadUrl] = useState(settings.apk_download_url);
+
+  const [newPassword, setNewPassword] = useState('');
+  const [pwMsg, setPwMsg] = useState('');
+  const [pwError, setPwError] = useState('');
+
+  const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setSavedMsg('');
 
-    if (!isValidYemeniPhone(adminWhatsapp)) {
-      setErrorMsg('يرجى إدخال رقم واتساب يمني صحيح للإدارة (9 أرقام يبدأ بـ 77/78/73/71/70)');
+    if (!isValidYemeniPhone(whatsappNumber)) {
+      setErrorMsg('يرجى إدخال رقم واتساب يمني صحيح.');
       return;
     }
-    if (!apkDownloadUrl.trim()) {
-      setErrorMsg('يرجى إدخال رابط تحميل تطبيق الأندرويد');
+    if (!isValidYemeniPhone(callPhone)) {
+      setErrorMsg('يرجى إدخال رقم اتصال يمني صحيح.');
       return;
     }
 
-    const updated = dataService.updateSettings({
-      adminWhatsapp,
-      apkDownloadUrl,
-    });
-    setAdminWhatsapp(updated.adminWhatsapp);
-    setApkDownloadUrl(updated.apkDownloadUrl);
-    setSavedMsg('تم حفظ الإعدادات وتحديث رابط التحميل بنجاح.');
-    onRefresh();
+    setSaving(true);
+    try {
+      await dataAdapter.updateSettings({
+        whatsapp_number: whatsappNumber.trim(),
+        call_phone: callPhone.trim(),
+        working_hours_text: workingHours.trim(),
+        emergency_hours_text: emergencyHours.trim(),
+        emergency_note: emergencyNote.trim(),
+        payment_wallet_name: walletName.trim(),
+        payment_wallet_number: walletNumber.trim(),
+        payment_wallet_holder: walletHolder.trim(),
+        payment_instructions: walletInstructions.trim(),
+        apk_download_url: apkDownloadUrl.trim(),
+      });
+      setSavedMsg('تم حفظ الإعدادات وتحديث التطبيق بالكامل بنجاح.');
+      await onRefresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'تعذّر حفظ الإعدادات.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleResetDemo = () => {
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwMsg('');
+    setPwError('');
+    if (newPassword.trim().length < 8) {
+      setPwError('كلمة مرور المدير الجديدة يجب أن تكون 8 خانات على الأقل.');
+      return;
+    }
+    try {
+      await dataAdapter.updateOwnPassword(newPassword.trim());
+      setNewPassword('');
+      setPwMsg('تم تحديث كلمة مرور المدير بنجاح.');
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : 'تعذّر تغيير كلمة المرور.');
+    }
+  };
+
+  const handleResetDemo = async () => {
     const confirmed = window.confirm(
-      'هل أنت متأكد من إعادة ضبط البيانات التجريبية؟ سيتم استرجاع 5 عمال و3 طلبات افتراضية.'
+      'هل أنت متأكد من إعادة ضبط البيانات التجريبية في IndexedDB؟'
     );
     if (!confirmed) return;
-
-    dataService.resetDemoData();
-    const fresh = dataService.getSettings();
-    setAdminWhatsapp(fresh.adminWhatsapp);
-    setApkDownloadUrl(fresh.apkDownloadUrl);
-    setErrorMsg('');
+    await resetDemoPreviewState();
     setSavedMsg('تمت إعادة ضبط البيانات التجريبية بنجاح.');
-    onRefresh();
+    await onRefresh();
   };
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-2xl space-y-5">
       <form
         onSubmit={handleSave}
-        className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
+        className="space-y-4 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-5 shadow-[var(--shadow-card)] sm:p-6"
       >
         <div>
-          <h2 className="text-lg font-black text-[#0F172A]">إعدادات المنصة</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            أي تعديل هنا ينعكس فوراً في أزرار الواتساب ونافذة تحميل تطبيق الأندرويد.
+          <h2 className="text-base font-black text-[var(--text-primary)] sm:text-lg">
+            إعدادات منصة عون
+          </h2>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            تنعكس هذه الإعدادات فوراً في الهيدر والتذييل وشاشة الطلبات والدفع.
           </p>
         </div>
 
         {errorMsg && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700">
+          <div className="rounded-2xl border border-[var(--brand-emergency)]/30 bg-[var(--brand-emergency-soft)] px-4 py-2.5 text-xs font-bold text-[var(--brand-emergency)]">
             {errorMsg}
           </div>
         )}
-
         {savedMsg && (
-          <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-700">
+          <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>{savedMsg}</span>
           </div>
         )}
 
-        <div>
-          <label
-            htmlFor="admin-wa"
-            className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-[#0F172A]"
-          >
-            <Phone className="h-4 w-4 text-[#F59E0B]" />
-            <span>رقم واتساب الإدارة</span>
-          </label>
-          <input
-            id="admin-wa"
-            type="tel"
-            dir="ltr"
-            value={adminWhatsapp}
-            onChange={(e) => setAdminWhatsapp(e.target.value)}
-            placeholder="770123456"
-            className="w-full rounded-xl border border-slate-300 px-4 py-3 text-left text-sm font-semibold text-[#0F172A] outline-none focus:border-[#0F172A]"
-            required
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[var(--text-secondary)]">
+              <Phone className="h-3.5 w-3.5 text-[var(--brand-accent)]" />
+              <span>رقم الواتساب</span>
+            </label>
+            <input
+              type="tel"
+              dir="ltr"
+              value={whatsappNumber}
+              onChange={(e) => setWhatsappNumber(e.target.value)}
+              placeholder="774347612"
+              className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-2.5 text-left text-sm font-bold outline-none"
+              required
+            />
+          </div>
+          <div>
+            <label className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[var(--text-secondary)]">
+              <Phone className="h-3.5 w-3.5 text-[var(--brand-accent)]" />
+              <span>رقم الاتصال</span>
+            </label>
+            <input
+              type="tel"
+              dir="ltr"
+              value={callPhone}
+              onChange={(e) => setCallPhone(e.target.value)}
+              placeholder="774347612"
+              className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-2.5 text-left text-sm font-bold outline-none"
+              required
+            />
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="mb-1 block text-xs font-bold text-[var(--text-secondary)]">
+              نص ساعات العمل العادية
+            </label>
+            <input
+              type="text"
+              value={workingHours}
+              onChange={(e) => setWorkingHours(e.target.value)}
+              className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-2.5 text-xs font-semibold outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-[var(--text-secondary)]">
+              نص خدمة الطوارئ (24 ساعة)
+            </label>
+            <input
+              type="text"
+              value={emergencyHours}
+              onChange={(e) => setEmergencyHours(e.target.value)}
+              className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-2.5 text-xs font-semibold outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-[var(--text-secondary)]">
+              ملاحظة رسوم الطوارئ (اختياري)
+            </label>
+            <input
+              type="text"
+              value={emergencyNote}
+              onChange={(e) => setEmergencyNote(e.target.value)}
+              placeholder="مثال: تُضاف رسوم استجابة عاجلة حسب المسافة والوقت"
+              className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-2.5 text-xs outline-none"
+            />
+          </div>
+        </div>
+
+        {/* بيانات محفظة الاستلام الرسمية */}
+        <div className="space-y-3 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] p-4">
+          <div className="flex items-center gap-1.5 text-xs font-black text-[var(--text-primary)]">
+            <Wallet className="h-4 w-4 text-[var(--brand-accent)]" />
+            <span>بيانات محفظة الاستلام الرسمية</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <input
+              type="text"
+              value={walletName}
+              onChange={(e) => setWalletName(e.target.value)}
+              placeholder="اسم المحفظة (مثلاً: جيب)"
+              className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs outline-none"
+            />
+            <input
+              type="text"
+              dir="ltr"
+              value={walletNumber}
+              onChange={(e) => setWalletNumber(e.target.value)}
+              placeholder="رقم المحفظة / الحساب"
+              className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-left text-xs font-bold outline-none"
+            />
+            <input
+              type="text"
+              value={walletHolder}
+              onChange={(e) => setWalletHolder(e.target.value)}
+              placeholder="اسم المستلم"
+              className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs outline-none"
+            />
+          </div>
+          <textarea
+            rows={2}
+            value={walletInstructions}
+            onChange={(e) => setWalletInstructions(e.target.value)}
+            placeholder="تعليمات التحويل للعميل (اختياري)..."
+            className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs outline-none"
           />
-          <p className="mt-1 text-[11px] text-slate-500">
-            يُستخدم في زر تواصل العميل السريع ورسائل توجيه العمال.
-          </p>
         </div>
 
         <div>
-          <label
-            htmlFor="apk-url"
-            className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-[#0F172A]"
-          >
-            <Link2 className="h-4 w-4 text-[#F59E0B]" />
-            <span>رابط تحميل تطبيق الأندرويد (APK)</span>
+          <label className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[var(--text-secondary)]">
+            <Link2 className="h-3.5 w-3.5 text-[var(--brand-accent)]" />
+            <span>رابط تحميل APK (من GitHub Releases)</span>
           </label>
           <input
-            id="apk-url"
             type="url"
             dir="ltr"
             value={apkDownloadUrl}
             onChange={(e) => setApkDownloadUrl(e.target.value)}
-            placeholder="https://github.com/.../app-release.apk"
-            className="w-full rounded-xl border border-slate-300 px-4 py-3 text-left text-sm text-[#0F172A] outline-none focus:border-[#0F172A]"
-            required
+            placeholder="https://github.com/.../releases/latest/download/awn.apk"
+            className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-2.5 text-left text-xs outline-none"
           />
-          <p className="mt-1 text-[11px] text-slate-500">
-            رابط مباشر من Google Drive أو GitHub Releases؛ يتحدث زر التحميل في الموقع فوراً.
-          </p>
         </div>
 
         <button
           type="submit"
-          className="inline-flex items-center gap-2 rounded-xl bg-[#F59E0B] px-5 py-3 text-sm font-black text-[#0F172A] transition hover:bg-amber-400"
+          disabled={saving}
+          className="inline-flex items-center gap-2 rounded-2xl bg-[var(--brand-accent)] px-5 py-3 text-sm font-black text-white transition hover:bg-[var(--brand-accent-hover)] disabled:opacity-60"
         >
-          <Save className="h-4 w-4" />
+          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           <span>حفظ الإعدادات</span>
         </button>
       </form>
 
-      {/* Demo Data Reset */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-        <h3 className="text-base font-black text-[#0F172A]">إدارة البيانات التجريبية</h3>
-        <p className="mt-1 text-xs leading-6 text-slate-600">
-          يعمل التطبيق حالياً محلياً عبر <code className="rounded bg-slate-100 px-1.5 py-0.5">localStorage</code>. يمكنك استعادة البيانات الافتراضية (5 عمال و3 طلبات) في أي وقت للتجربة.
-        </p>
-        <button
-          type="button"
-          onClick={handleResetDemo}
-          className="mt-4 inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-extrabold text-rose-700 transition hover:bg-rose-100"
-        >
-          <RotateCcw className="h-4 w-4" />
-          <span>إعادة ضبط البيانات التجريبية</span>
-        </button>
-      </div>
+      {/* تغيير كلمة مرور المدير (Supabase Auth) */}
+      <form
+        onSubmit={handleChangePassword}
+        className="space-y-3 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-5 shadow-[var(--shadow-card)]"
+      >
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-4.5 w-4.5 text-[var(--brand-accent)]" />
+          <h3 className="text-sm font-black text-[var(--text-primary)]">
+            تغيير كلمة مرور المدير
+          </h3>
+        </div>
+        {pwError && (
+          <p className="text-xs font-bold text-[var(--brand-emergency)]">{pwError}</p>
+        )}
+        {pwMsg && (
+          <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">{pwMsg}</p>
+        )}
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            type="password"
+            dir="ltr"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="كلمة مرور جديدة (8 خانات أو أكثر)"
+            className="flex-1 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-2.5 text-left text-xs font-bold outline-none"
+          />
+          <button
+            type="submit"
+            className="rounded-2xl bg-[var(--brand-primary)] px-4 py-2.5 text-xs font-black text-white"
+          >
+            تحديث كلمة المرور
+          </button>
+        </div>
+      </form>
+
+      {/* إعادة ضبط البيانات التجريبية في Demo Mode فقط */}
+      {isDemoMode && (
+        <div className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-5 shadow-[var(--shadow-card)]">
+          <h3 className="text-sm font-black text-[var(--text-primary)]">
+            إدارة البيانات التجريبية (IndexedDB)
+          </h3>
+          <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
+            يعمل التطبيق حالياً في وضع المعاينة المحلي. يمكنك استعادة البيانات الافتراضية في أي وقت.
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleResetDemo()}
+            className="mt-3 inline-flex items-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-black text-rose-700 dark:text-rose-300"
+          >
+            <RotateCcw className="h-4 w-4" />
+            <span>إعادة ضبط البيانات التجريبية</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-name: Build Yemen Awn Android APK
+name: Build Awn Android APK
 
 on:
   push:
@@ -25,6 +25,10 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies and build web app
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_APK_DOWNLOAD_URL: ${{ secrets.VITE_APK_DOWNLOAD_URL }}
         run: |
           npm ci || npm install
           npm run build
@@ -42,28 +46,69 @@ jobs:
           printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n" >> "$ANDROID_HOME/licenses/android-sdk-license"
           printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" >> "$ANDROID_HOME/licenses/android-sdk-preview-license"
 
+      - name: Check signing secrets and Firebase config
+        id: check_secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "google-services.json written for FCM push notifications."
+          else
+            echo "GOOGLE_SERVICES_JSON not set — building without Firebase push."
+          fi
+
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/awn-release.jks
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets detected — building SIGNED Release APK."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets not configured yet — building DEBUG APK safely."
+          fi
+
       - name: Make gradlew executable
         run: chmod +x android/gradlew
 
-      - name: Build Android APK
+      - name: Build Signed Release APK
+        if: steps.check_secrets.outputs.signed == 'true'
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        env:
+          KEYSTORE_FILE: awn-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk ../awn.apk
 
-      - name: Prepare APK file
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk yemen-awn.apk
+      - name: Build Debug APK (Fallback without keystore secrets)
+        if: steps.check_secrets.outputs.signed != 'true'
+        working-directory: android
+        run: |
+          ./gradlew assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ../awn.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: yemen-awn-apk
-          path: yemen-awn.apk
+          name: awn-android-apk
+          path: awn.apk
+
+      - name: Cleanup keystore file
+        if: always()
+        run: rm -f android/app/awn-release.jks android/app/google-services.json
 
       - name: Publish Latest Release with APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Yemen Awn Android APK (Latest)
+          name: ${{ steps.check_secrets.outputs.signed == 'true' && 'تطبيق عون للأندرويد (Release)' || 'تطبيق عون للأندرويد (Debug Preview)' }}
           draft: false
-          prerelease: false
-          files: yemen-awn.apk
+          prerelease: ${{ steps.check_secrets.outputs.signed != 'true' }}
+          files: awn.apk
           generate_release_notes: true

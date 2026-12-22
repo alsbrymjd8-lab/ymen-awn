@@ -1,13 +1,37 @@
-const CACHE_NAME = 'yemen-awn-pwa-v2';
+const CACHE_NAME = 'awn-pwa-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/logo.png',
   '/favicon.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
 ];
+
+const EXCLUDED_PATH_PREFIXES = [
+  '/rest/v1/',
+  '/auth/v1/',
+  '/storage/v1/',
+  '/functions/v1/',
+  '/realtime/v1/',
+  '/api/',
+];
+
+function shouldBypassCache(request, url) {
+  if (request.method !== 'GET') return true;
+  if (url.origin !== self.location.origin) return true;
+  if (url.hostname.endsWith('supabase.co') || url.hostname.endsWith('supabase.in')) {
+    return true;
+  }
+  if (EXCLUDED_PATH_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) {
+    return true;
+  }
+  // Never cache signed URLs or tokenised requests
+  if (url.searchParams.has('token') || url.searchParams.has('sig')) {
+    return true;
+  }
+  return false;
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -33,22 +57,26 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET') return;
-
-  const url = new URL(request.url);
-
-  // Skip cross-origin requests except Google Fonts stylesheets/fonts if cached gracefully
-  if (url.origin !== self.location.origin) {
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
     return;
   }
 
-  // SPA navigation fallback
+  if (shouldBypassCache(request, url)) {
+    return;
+  }
+
+  // SPA navigation fallback (network-first)
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
           return response;
         })
         .catch(() => caches.match('/index.html'))
@@ -56,7 +84,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for static assets
+  // Static UI assets only (stale-while-revalidate)
+  const isStaticAsset =
+    url.pathname.startsWith('/assets/') ||
+    url.pathname.startsWith('/icons/') ||
+    /\.(?:js|css|png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(url.pathname);
+
+  if (!isStaticAsset) {
+    return;
+  }
+
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)

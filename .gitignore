@@ -22,3 +22,15 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Environment variables (keep secrets out of public repo)
+.env
+.env.*
+!.env.example
+
+# Android signing & Firebase secrets
+*.jks
+*.keystore
+android/app/google-services.json
+service-account*.json
+firebase-adminsdk*.json

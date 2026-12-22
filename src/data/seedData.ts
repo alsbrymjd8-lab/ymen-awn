@@ -3,20 +3,19 @@ import type { PlatformSettings, ServiceOrder, Worker } from '../types';
 const SAMPLE_WORK_SVG_1 =
   'data:image/svg+xml;utf8,' +
   encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="280" viewBox="0 0 400 280"><rect width="400" height="280" fill="#E2E8F0"/><rect x="24" y="24" width="352" height="232" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="3"/><path d="M50 200 L140 120 L210 175 L275 110 L350 200 Z" fill="#F59E0B" opacity="0.25"/><circle cx="115" cy="95" r="24" fill="#0F172A" opacity="0.18"/><text x="200" y="232" text-anchor="middle" font-family="sans-serif" font-size="16" fill="#334155">نموذج عمل سابق - يمن عون</text></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="280" viewBox="0 0 400 280"><rect width="400" height="280" fill="#E2E8F0"/><rect x="24" y="24" width="352" height="232" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="3"/><path d="M50 200 L140 120 L210 175 L275 110 L350 200 Z" fill="#D6192C" opacity="0.25"/><circle cx="115" cy="95" r="24" fill="#22252A" opacity="0.18"/><text x="200" y="232" text-anchor="middle" font-family="sans-serif" font-size="16" fill="#334155">نموذج عمل سابق - يمن عون</text></svg>`
   );
 
 const SAMPLE_WORK_SVG_2 =
   'data:image/svg+xml;utf8,' +
   encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="280" viewBox="0 0 400 280"><rect width="400" height="280" fill="#0F172A"/><rect x="24" y="24" width="352" height="232" rx="14" fill="#1E293B" stroke="#F59E0B" stroke-width="2"/><rect x="65" y="65" width="120" height="110" rx="8" fill="#334155"/><rect x="205" y="65" width="130" height="50" rx="8" fill="#F59E0B" opacity="0.8"/><rect x="205" y="125" width="130" height="50" rx="8" fill="#475569"/><text x="200" y="226" text-anchor="middle" font-family="sans-serif" font-size="16" fill="#F8FAFC">صورة معاينة توضيحية</text></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="280" viewBox="0 0 400 280"><rect width="400" height="280" fill="#22252A"/><rect x="24" y="24" width="352" height="232" rx="14" fill="#2C313A" stroke="#D6192C" stroke-width="2"/><rect x="65" y="65" width="120" height="110" rx="8" fill="#334155"/><rect x="205" y="65" width="130" height="50" rx="8" fill="#D6192C" opacity="0.8"/><rect x="205" y="125" width="130" height="50" rx="8" fill="#475569"/><text x="200" y="226" text-anchor="middle" font-family="sans-serif" font-size="16" fill="#F8FAFC">صورة معاينة توضيحية</text></svg>`
   );
 
 export const DEFAULT_SETTINGS: PlatformSettings = {
-  adminWhatsapp: '770123456',
+  adminWhatsapp: '774347612',
   apkDownloadUrl:
     'https://github.com/alsbrymjd8-lab/ymen-awn/releases/latest/download/yemen-awn.apk',
-  adminPassword: 'admin123',
 };
 
 const now = Date.now();
