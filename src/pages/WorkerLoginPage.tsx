@@ -14,7 +14,11 @@ import { Logo } from '../components/Logo';
 import { isDemoMode } from '../lib/supabase';
 import { dataAdapter } from '../services/dataService';
 import { canonicalYemeniPhone, isValidCanonicalYemeniPhone } from '../utils/authIdentity';
-import { clearSelectedRole, isNativeAppPlatform } from '../utils/rolePreference';
+import {
+  clearSelectedRole,
+  getRoleGateReturnPath,
+  isAppLikeRoleMode,
+} from '../utils/rolePreference';
 
 const SUPPORT_WA_NUMBER = '967774347612';
 
@@ -212,12 +216,12 @@ export function WorkerLoginPage() {
             <span>جديد؟ انضم كمقدّم خدمة</span>
           </Link>
 
-          {isNativeAppPlatform() && (
+          {isAppLikeRoleMode() && (
             <button
               type="button"
               onClick={() => {
                 clearSelectedRole();
-                navigate('/', { replace: true });
+                navigate(getRoleGateReturnPath(), { replace: true });
               }}
               className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-soft)] bg-transparent px-4 py-2 text-xs font-bold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
             >

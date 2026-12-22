@@ -1,10 +1,65 @@
 import { Capacitor } from '@capacitor/core';
 
 export const ROLE_STORAGE_KEY = 'awn-selected-role';
+export const PREVIEW_APP_SESSION_KEY = 'awn-preview-app';
 export type SelectedRole = 'customer' | 'worker';
 
 export function isNativeAppPlatform(): boolean {
   return Capacitor.isNativePlatform();
+}
+
+function hasPreviewParamInUrl(search?: string): string | null {
+  if (typeof window === 'undefined' && search === undefined) return null;
+  try {
+    const raw = search ?? window.location.search;
+    return new URLSearchParams(raw).get('preview_app');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Checks whether the optional ?preview_app=1 laptop test mode is active in this tab.
+ * Passing ?preview_app=0 exits preview mode immediately.
+ * Normal visits without this parameter always remain in standard web mode.
+ */
+export function syncPreviewAppMode(search?: string): boolean {
+  if (typeof window === 'undefined') return false;
+  const param = hasPreviewParamInUrl(search);
+  try {
+    if (param === '1') {
+      window.sessionStorage.setItem(PREVIEW_APP_SESSION_KEY, '1');
+      return true;
+    }
+    if (param === '0') {
+      window.sessionStorage.removeItem(PREVIEW_APP_SESSION_KEY);
+      return false;
+    }
+    return window.sessionStorage.getItem(PREVIEW_APP_SESSION_KEY) === '1';
+  } catch {
+    return param === '1';
+  }
+}
+
+export function isPreviewAppMode(search?: string): boolean {
+  return syncPreviewAppMode(search);
+}
+
+/**
+ * True inside the native Android APK OR when ?preview_app=1 preview mode is active.
+ */
+export function isAppLikeRoleMode(search?: string): boolean {
+  return isNativeAppPlatform() || isPreviewAppMode(search);
+}
+
+export function shouldShowRoleGate(
+  pathname: string,
+  search: string,
+  selectedRole: SelectedRole | null
+): boolean {
+  if (pathname !== '/') return false;
+  if (!isAppLikeRoleMode(search)) return false;
+  return selectedRole === null;
 }
 
 export function getSelectedRole(): SelectedRole | null {
@@ -36,4 +91,14 @@ export function clearSelectedRole(): void {
     // Ignore storage remove errors
   }
   window.dispatchEvent(new CustomEvent('awn-role-changed', { detail: null }));
+}
+
+/**
+ * Target route after clearing the selected role (keeps ?preview_app=1 when testing on laptop).
+ */
+export function getRoleGateReturnPath(): string {
+  if (!isNativeAppPlatform() && isPreviewAppMode()) {
+    return '/?preview_app=1';
+  }
+  return '/';
 }

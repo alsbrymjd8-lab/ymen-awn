@@ -35,7 +35,11 @@ import type {
 import { compressImageToBase64 } from '../utils/image';
 import { buildWhatsAppUrl } from '../utils/phone';
 import { registerWorkerPushNotifications } from '../utils/pushNotifications';
-import { clearSelectedRole, isNativeAppPlatform } from '../utils/rolePreference';
+import {
+  clearSelectedRole,
+  getRoleGateReturnPath,
+  isAppLikeRoleMode,
+} from '../utils/rolePreference';
 
 type DashboardTab = 'orders' | 'payouts' | 'notifications' | 'profile';
 
@@ -920,12 +924,12 @@ export function WorkerDashboardPage() {
             <ThemeToggle />
           </div>
 
-          {isNativeAppPlatform() && (
+          {isAppLikeRoleMode() && (
             <button
               type="button"
               onClick={() => {
                 clearSelectedRole();
-                navigate('/', { replace: true });
+                navigate(getRoleGateReturnPath(), { replace: true });
               }}
               className="flex w-full items-center justify-between px-4 py-3.5 text-[var(--text-primary)] transition hover:bg-[var(--surface-bg)]"
             >

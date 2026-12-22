@@ -18,7 +18,7 @@ import { WorkerDashboardPage } from './pages/WorkerDashboardPage';
 import { WorkerLoginPage } from './pages/WorkerLoginPage';
 import {
   getSelectedRole,
-  isNativeAppPlatform,
+  shouldShowRoleGate,
   type SelectedRole,
 } from './utils/rolePreference';
 
@@ -35,7 +35,6 @@ function AppShell() {
   const [selectedRole, setSelectedRoleState] = useState<SelectedRole | null>(() =>
     getSelectedRole()
   );
-  const [isNative] = useState(() => isNativeAppPlatform());
 
   useEffect(() => {
     const syncRole = () => setSelectedRoleState(getSelectedRole());
@@ -43,7 +42,11 @@ function AppShell() {
     return () => window.removeEventListener('awn-role-changed', syncRole);
   }, []);
 
-  const showRoleGate = isNative && selectedRole === null && location.pathname === '/';
+  const showRoleGate = shouldShowRoleGate(
+    location.pathname,
+    location.search,
+    selectedRole
+  );
 
   if (showRoleGate) {
     return (

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
   Bell,
@@ -10,7 +10,11 @@ import {
 import { Capacitor } from '@capacitor/core';
 import { dataAdapter } from '../services/dataService';
 import { buildWhatsAppUrl } from '../utils/phone';
-import { clearSelectedRole } from '../utils/rolePreference';
+import {
+  clearSelectedRole,
+  getRoleGateReturnPath,
+  isAppLikeRoleMode,
+} from '../utils/rolePreference';
 import { ApkDownloadModal } from './ApkDownloadModal';
 import { Logo } from './Logo';
 import { OrderModeSheet } from './OrderModeSheet';
@@ -25,12 +29,14 @@ function getGreeting(): string {
 
 export function Header() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [isApkModalOpen, setIsApkModalOpen] = useState(false);
   const [isOrderSheetOpen, setIsOrderSheetOpen] = useState(false);
   const [apkUrl, setApkUrl] = useState('');
   const [supportPhone, setSupportPhone] = useState('774347612');
   const [unreadCount, setUnreadCount] = useState(0);
   const [isNativeApp] = useState(() => Capacitor.isNativePlatform());
+  const canSwitchRole = isAppLikeRoleMode(location.search);
   const greeting = getGreeting();
 
   useEffect(() => {
@@ -143,12 +149,12 @@ export function Header() {
 
           {/* اليسار: تبديل الدور (APK فقط)، الإشعارات، واتساب الدعم، تبديل المظهر، تحميل APK */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {isNativeApp && (
+            {canSwitchRole && (
               <button
                 type="button"
                 onClick={() => {
                   clearSelectedRole();
-                  navigate('/', { replace: true });
+                  navigate(getRoleGateReturnPath(), { replace: true });
                 }}
                 aria-label="تبديل الدور"
                 title="تبديل الدور"
