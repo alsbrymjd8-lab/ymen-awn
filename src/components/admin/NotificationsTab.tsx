@@ -51,7 +51,7 @@ export function NotificationsTab({
     setErrorMsg('');
 
     if (targetWorkers.length === 0) {
-      setErrorMsg('لا يوجد عمال مطابقون لاختيار الإرسال.');
+      setErrorMsg('لا يوجد مقدّمو خدمة مطابقون لاختيار الإرسال.');
       return;
     }
     if (!title.trim() || !body.trim()) {
@@ -79,7 +79,7 @@ export function NotificationsTab({
       }
 
       setStatusMsg(
-        `تم إرسال الإشعار إلى ${targetWorkers.length} عامل داخل التطبيق.${
+        `تم إرسال الإشعار إلى ${targetWorkers.length} مقدّم خدمة داخل التطبيق.${
           pushNote ? ` (${pushNote})` : ''
         }`
       );
@@ -101,7 +101,7 @@ export function NotificationsTab({
         <div className="flex items-center gap-2">
           <Bell className="h-5 w-5 text-[var(--brand-accent)]" />
           <h2 className="text-base font-black text-[var(--text-primary)]">
-            مركز إرسال الإشعارات للعمال
+            مركز إرسال الإشعارات لمقدّمي الخدمة
           </h2>
         </div>
 
@@ -127,7 +127,7 @@ export function NotificationsTab({
                 : 'border border-[var(--border-soft)] bg-[var(--surface-bg)] text-[var(--text-secondary)]'
             }`}
           >
-            عامل محدد
+            مقدّم خدمة محدد
           </button>
           <button
             type="button"
@@ -138,7 +138,7 @@ export function NotificationsTab({
                 : 'border border-[var(--border-soft)] bg-[var(--surface-bg)] text-[var(--text-secondary)]'
             }`}
           >
-            مجموعة عمال ({approvedWorkers.length})
+            مجموعة مقدّمي خدمة ({approvedWorkers.length})
           </button>
         </div>
 
@@ -146,7 +146,7 @@ export function NotificationsTab({
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-bold text-[var(--text-secondary)]">
-                اختر العامل
+                اختر مقدّم الخدمة
               </label>
               <select
                 value={selectedWorkerId}
@@ -154,7 +154,7 @@ export function NotificationsTab({
                 className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3 py-2.5 text-xs font-bold outline-none"
                 required
               >
-                <option value="">— اختر عاملاً —</option>
+                <option value="">— اختر مقدّم خدمة —</option>
                 {workers.map((w) => (
                   <option key={w.id} value={w.id}>
                     {w.full_name} ({w.phone})
@@ -217,7 +217,7 @@ export function NotificationsTab({
 
         <p className="text-[11px] font-bold text-[var(--text-secondary)]">
           سيصل الإشعار إلى:{' '}
-          <strong className="text-[var(--text-primary)]">{targetWorkers.length} عامل</strong>
+          <strong className="text-[var(--text-primary)]">{targetWorkers.length} مقدّم خدمة</strong>
         </p>
 
         <div>
@@ -242,7 +242,7 @@ export function NotificationsTab({
             rows={3}
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            placeholder="اكتب الرسالة التي ستظهر داخل تطبيق العامل..."
+            placeholder="اكتب الرسالة التي ستظهر داخل حساب مقدّم الخدمة..."
             className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-2.5 text-sm outline-none focus:border-[var(--brand-accent)]"
             required
           />

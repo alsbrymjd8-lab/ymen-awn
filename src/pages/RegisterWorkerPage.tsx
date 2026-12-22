@@ -32,7 +32,7 @@ export function RegisterWorkerPage() {
               className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--brand-primary)] px-5 py-3 text-sm font-black text-white transition hover:bg-[var(--brand-primary-hover)]"
             >
               <UserCircle2 className="h-4.5 w-4.5 text-white" />
-              <span>دخول لحساب العامل</span>
+              <span>دخول لحسابي المهني</span>
             </Link>
             <Link
               to="/"
@@ -53,7 +53,7 @@ export function RegisterWorkerPage() {
           <Logo size="lg" />
           <div className="min-w-0">
             <h1 className="text-xl font-black text-[var(--text-primary)] sm:text-2xl">
-              سجّل كعامل أو حرفي
+              انضم كمقدّم خدمة
             </h1>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
               سجّل بياناتك مرة واحدة لاستقبال طلبات مستمرة مضمونة من عون
@@ -63,7 +63,7 @@ export function RegisterWorkerPage() {
         {!bannerFailed && (
           <img
             src="/assets/awn-banner.png"
-            alt="شخصية عامل عون"
+            alt="شخصية مقدّم خدمة عون"
             onError={() => setBannerFailed(true)}
             className="hidden h-20 w-20 shrink-0 rounded-2xl object-contain sm:block"
           />

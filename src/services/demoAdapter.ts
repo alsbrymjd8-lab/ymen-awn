@@ -848,7 +848,7 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
   ): Promise<WorkerRecord> {
     const state = await loadState();
     const worker = state.workers.find((w) => w.id === workerId);
-    if (!worker) throw new Error('العامل غير موجود.');
+    if (!worker) throw new Error('مقدّم الخدمة غير موجود.');
     Object.assign(worker, patch);
     await saveState(state);
     return { ...worker };

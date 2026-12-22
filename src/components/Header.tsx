@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
+  ArrowLeftRight,
   Bell,
   Download,
   MessageCircle,
@@ -9,6 +10,7 @@ import {
 import { Capacitor } from '@capacitor/core';
 import { dataAdapter } from '../services/dataService';
 import { buildWhatsAppUrl } from '../utils/phone';
+import { clearSelectedRole } from '../utils/rolePreference';
 import { ApkDownloadModal } from './ApkDownloadModal';
 import { Logo } from './Logo';
 import { OrderModeSheet } from './OrderModeSheet';
@@ -22,6 +24,7 @@ function getGreeting(): string {
 }
 
 export function Header() {
+  const navigate = useNavigate();
   const [isApkModalOpen, setIsApkModalOpen] = useState(false);
   const [isOrderSheetOpen, setIsOrderSheetOpen] = useState(false);
   const [apkUrl, setApkUrl] = useState('');
@@ -134,12 +137,27 @@ export function Header() {
               طلباتي
             </NavLink>
             <NavLink to="/worker" className={desktopLinkClass}>
-              حساب عامل
+              حسابي المهني
             </NavLink>
           </nav>
 
-          {/* اليسار: الإشعارات، واتساب الدعم، تبديل المظهر، تحميل APK */}
+          {/* اليسار: تبديل الدور (APK فقط)، الإشعارات، واتساب الدعم، تبديل المظهر، تحميل APK */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {isNativeApp && (
+              <button
+                type="button"
+                onClick={() => {
+                  clearSelectedRole();
+                  navigate('/', { replace: true });
+                }}
+                aria-label="تبديل الدور"
+                title="تبديل الدور"
+                className="inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-muted)] px-2 text-[10px] font-extrabold text-[var(--text-primary)] transition hover:border-[var(--brand-primary)]/45 hover:text-[var(--brand-primary)] active:scale-95"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">تبديل الدور</span>
+              </button>
+            )}
             <Link
               to="/worker"
               aria-label="الإشعارات"

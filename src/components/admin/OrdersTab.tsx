@@ -231,7 +231,7 @@ function OrderEditor({
         <div className="flex items-start gap-2 rounded-2xl border border-orange-500/40 bg-orange-500/12 p-3 font-bold text-orange-800 dark:text-orange-200">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            أبلغنا العامل بإنجاز هذا الطلب — يرجى التأكد من رضا العميل ثم إغلاق الطلب كمكتمل وتوثيق تحويل أجر العامل.
+            أبلغنا مقدّم الخدمة بإنجاز هذا الطلب — يرجى التأكد من رضا العميل ثم إغلاق الطلب كمكتمل وتوثيق تحويل أجر مقدّم الخدمة.
           </span>
         </div>
       )}
@@ -277,7 +277,7 @@ function OrderEditor({
       {/* اختيار العامل المعتمد */}
       <div className="space-y-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-3.5">
         <p className="font-black text-[var(--text-primary)]">
-          اختيار عامل معتمد (المتاحون اليوم يظهرون أولاً)
+          اختيار مقدّم خدمة معتمد (المتاحون اليوم يظهرون أولاً)
         </p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <div className="relative">
@@ -317,7 +317,7 @@ function OrderEditor({
           onChange={(e) => setAssignedWorkerId(e.target.value)}
           className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3 py-2.5 font-bold outline-none"
         >
-          <option value="">— اختر العامل —</option>
+          <option value="">— اختر مقدّم الخدمة —</option>
           {filteredWorkers.map((w) => (
             <option key={w.id} value={w.id}>
               {w.is_available_today ? '🟢 متاح اليوم — ' : '⚪ مشغول — '}
@@ -333,7 +333,7 @@ function OrderEditor({
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
           <div>
             <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
-              أجر العامل
+              أجر مقدّم الخدمة
             </label>
             <input
               type="number"
@@ -429,7 +429,7 @@ function OrderEditor({
                   payment_verified: true,
                   status: 'confirmed',
                 },
-                'تم تأكيد استلام الدفع وإشعار العامل.',
+                'تم تأكيد استلام الدفع وإشعار مقدّم الخدمة.',
                 async () => {
                   if (assignedWorkerId) {
                     const notifTitle = `تم تأكيد الطلب ${order.order_code}`;
@@ -453,7 +453,7 @@ function OrderEditor({
             className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-accent)] px-3.5 py-2 font-black text-white hover:bg-[var(--brand-accent-hover)] disabled:opacity-50"
           >
             <Bell className="h-3.5 w-3.5" />
-            <span>تأكيد استلام الدفع + إشعار العامل</span>
+            <span>تأكيد استلام الدفع + إشعار مقدّم الخدمة</span>
           </button>
 
           {selectedWorker && (
@@ -464,7 +464,7 @@ function OrderEditor({
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 font-bold text-emerald-700 dark:text-emerald-300"
             >
               <MessageCircle className="h-3.5 w-3.5" />
-              <span>واتساب للعامل</span>
+              <span>واتساب لمقدّم الخدمة</span>
             </a>
           )}
 
@@ -491,7 +491,7 @@ function OrderEditor({
       <div className="space-y-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-3.5">
         <div className="flex items-center gap-1.5 font-black text-[var(--text-primary)]">
           <Wallet className="h-4 w-4 text-[var(--brand-accent)]" />
-          <span>توثيق صرف مستحقات العامل</span>
+          <span>توثيق صرف مستحقات مقدّم الخدمة</span>
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-5">
           <select
@@ -544,7 +544,7 @@ function OrderEditor({
                 transfer_fee_note: transferFeeNote.trim() || null,
                 payout_date: payoutDate ? new Date(payoutDate).toISOString() : null,
               },
-              'تم حفظ بيانات صرف مستحقات العامل.'
+              'تم حفظ بيانات صرف مستحقات مقدّم الخدمة.'
             )
           }
           className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--brand-primary)]/35 bg-[var(--brand-primary-soft)] px-3.5 py-2 font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]"
@@ -584,7 +584,7 @@ function OrderEditor({
           rows={2}
           value={adminNotes}
           onChange={(e) => setAdminNotes(e.target.value)}
-          placeholder="ملاحظات داخلية لفريق عون (تقييم / تواصل مع العميل أو العامل)..."
+          placeholder="ملاحظات داخلية لفريق عون (تقييم / تواصل مع العميل أو مقدّم الخدمة)..."
           className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 outline-none"
         />
         <div className="flex flex-wrap gap-2">

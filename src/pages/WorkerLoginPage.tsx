@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  ArrowLeftRight,
   KeyRound,
   Loader2,
   Lock,
@@ -13,6 +14,7 @@ import { Logo } from '../components/Logo';
 import { isDemoMode } from '../lib/supabase';
 import { dataAdapter } from '../services/dataService';
 import { canonicalYemeniPhone, isValidCanonicalYemeniPhone } from '../utils/authIdentity';
+import { clearSelectedRole, isNativeAppPlatform } from '../utils/rolePreference';
 
 const SUPPORT_WA_NUMBER = '967774347612';
 
@@ -53,7 +55,7 @@ export function WorkerLoginPage() {
       const session = await dataAdapter.signInWithIdentifier(phone, password, 'worker');
       if (session.profile.role !== 'worker' && session.profile.role !== 'admin') {
         await dataAdapter.signOut();
-        setErrorMsg('هذا الحساب غير مخصص لبوابة العمال.');
+        setErrorMsg('هذا الحساب غير مخصص لبوابة مقدّمي الخدمة.');
         return;
       }
       navigate('/worker', { replace: true });
@@ -102,7 +104,7 @@ export function WorkerLoginPage() {
         </div>
 
         <h1 className="mt-4 text-center text-xl font-black text-[var(--text-primary)]">
-          دخول حساب العامل
+          دخول حسابي المهني
         </h1>
         <p className="mt-1 text-center text-xs text-[var(--text-secondary)]">
           أدخل رقم الهاتف وكلمة السر لمتابعة طلباتك ومستحقاتك
@@ -120,14 +122,14 @@ export function WorkerLoginPage() {
         {isDemoMode ? (
           <div className="mt-5 space-y-3">
             <div className="rounded-2xl border border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft)] px-3.5 py-2.5 text-center text-[11px] font-bold leading-5 text-[var(--text-primary)]">
-              وضع المعاينة التجريبي: استخدم زر الدخول السريع أدناه لمعاينة لوحة العامل دون الحاجة لمفاتيح Supabase.
+              وضع المعاينة التجريبي: استخدم زر الدخول السريع أدناه لمعاينة حسابي المهني دون الحاجة لمفاتيح Supabase.
             </div>
             <button
               type="button"
               onClick={() => void handleDemoWorkerLogin()}
               className="w-full rounded-2xl bg-[var(--brand-primary)] px-5 py-3.5 text-sm font-black text-white shadow-xs transition hover:bg-[var(--brand-primary-hover)]"
             >
-              دخول معاينة: عامل تجريبي
+              دخول معاينة: مقدّم خدمة تجريبي
             </button>
           </div>
         ) : (
@@ -207,8 +209,22 @@ export function WorkerLoginPage() {
             className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-muted)] px-4 py-2.5 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--brand-accent)]/50"
           >
             <UserPlus className="h-4 w-4 text-[var(--brand-accent)]" />
-            <span>عامل جديد؟ سجّل الآن</span>
+            <span>جديد؟ انضم كمقدّم خدمة</span>
           </Link>
+
+          {isNativeAppPlatform() && (
+            <button
+              type="button"
+              onClick={() => {
+                clearSelectedRole();
+                navigate('/', { replace: true });
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-soft)] bg-transparent px-4 py-2 text-xs font-bold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              <span>تبديل الدور</span>
+            </button>
+          )}
         </div>
       </div>
 

@@ -184,7 +184,7 @@ export function WorkerRegistrationForm({
     setErrorMsg('');
 
     if (fullName.trim().length < 3) {
-      setErrorMsg('يرجى إدخال الاسم الكامل للعامل.');
+      setErrorMsg('يرجى إدخال الاسم الكامل لمقدّم الخدمة.');
       return;
     }
     if (selectedTradeIds.length === 0 && !customTrade.trim()) {
@@ -733,7 +733,7 @@ export function WorkerRegistrationForm({
         </div>
       </section>
 
-      {/* 5) كلمة سر حساب العامل */}
+      {/* 5) كلمة سر حسابي المهني */}
       <section className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
         <div className="mb-2 flex items-center gap-2">
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
@@ -741,8 +741,8 @@ export function WorkerRegistrationForm({
           </span>
           <h2 className="text-sm font-black text-[var(--text-primary)] sm:text-base">
             {mode === 'self'
-              ? '5. كلمة سر الدخول لحساب العامل (إجباري)'
-              : '5. كلمة سر للعامل (اختياري عبر المندوب)'}
+              ? '5. كلمة سر الدخول لحسابي المهني (إجباري)'
+              : '5. كلمة سر لمقدّم الخدمة (اختياري عبر المندوب)'}
           </h2>
         </div>
         <input
@@ -762,7 +762,7 @@ export function WorkerRegistrationForm({
       <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft)] p-3.5 text-xs font-bold leading-6 text-[var(--text-primary)]">
         <ShieldAlert className="mt-0.5 h-4.5 w-4.5 shrink-0 text-[var(--brand-accent)]" />
         <p>
-          تُحوّل مستحقات العامل عبر جيب/محفظة/حوالة بعد إتمام العمل ومراجعة عون وتأكيد العميل، وتُخصم رسوم الحوالة (إن وُجدت) من أجر العامل. تبقى بيانات هويتك وعنوانك الدقيق سرّية لدى فريق عون فقط.
+          تُحوّل مستحقات مقدّم الخدمة عبر جيب/محفظة/حوالة بعد إتمام العمل ومراجعة عون وتأكيد العميل، وتُخصم رسوم الحوالة (إن وُجدت) من أجر مقدّم الخدمة. تبقى بيانات هويتك وعنوانك الدقيق سرّية لدى فريق عون فقط.
         </p>
       </div>
 
@@ -774,11 +774,13 @@ export function WorkerRegistrationForm({
         {submitting ? (
           <>
             <Loader2 className="h-5 w-5 animate-spin" />
-            <span>جاري حفظ بيانات العامل...</span>
+            <span>جاري حفظ بيانات مقدّم الخدمة...</span>
           </>
         ) : (
           <span>
-            {mode === 'self' ? 'إرسال طلب التسجيل كعامل' : 'حفظ العامل وإرساله للمراجعة'}
+            {mode === 'self'
+              ? 'إرسال طلب الانضمام كمقدّم خدمة'
+              : 'حفظ مقدّم الخدمة وإرساله للمراجعة'}
           </span>
         )}
       </button>

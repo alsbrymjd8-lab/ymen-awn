@@ -34,6 +34,21 @@
   --nav-bg: rgba(255, 255, 255, 0.94);
   --shadow-card: 0 2px 12px rgba(26, 29, 33, 0.05);
   --shadow-float: 0 10px 30px rgba(26, 29, 33, 0.16);
+
+  /* متغيرات عمق Pure CSS 3D — الوضع الفاتح */
+  --card-3d-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.85) inset,
+    0 4px 8px rgba(26, 29, 33, 0.05),
+    0 12px 24px -8px rgba(26, 29, 33, 0.12);
+  --card-3d-shadow-hover:
+    0 1px 0 rgba(255, 255, 255, 0.92) inset,
+    0 8px 16px rgba(26, 29, 33, 0.07),
+    0 20px 32px -10px rgba(26, 29, 33, 0.18);
+  --card-3d-shimmer: rgba(255, 255, 255, 0.34);
+  --icon-3d-bevel:
+    inset 0 1px 1px rgba(255, 255, 255, 0.72),
+    0 3px 0 rgba(26, 29, 33, 0.09),
+    0 8px 14px -4px rgba(26, 29, 33, 0.16);
 }
 
 .dark {
@@ -62,6 +77,21 @@
   --nav-bg: rgba(24, 27, 34, 0.94);
   --shadow-card: 0 2px 14px rgba(0, 0, 0, 0.38);
   --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.58);
+
+  /* متغيرات عمق Pure CSS 3D — الوضع الداكن (بدون هالات بيضاء مزعجة) */
+  --card-3d-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 6px 14px rgba(0, 0, 0, 0.35),
+    0 16px 30px -10px rgba(0, 0, 0, 0.62);
+  --card-3d-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 10px 20px rgba(0, 0, 0, 0.42),
+    0 22px 38px -10px rgba(0, 0, 0, 0.72);
+  --card-3d-shimmer: rgba(255, 255, 255, 0.09);
+  --icon-3d-bevel:
+    inset 0 1px 1px rgba(255, 255, 255, 0.14),
+    0 3px 0 rgba(0, 0, 0, 0.45),
+    0 10px 16px -4px rgba(0, 0, 0, 0.55);
 }
 
 @layer base {
@@ -94,4 +124,262 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* ============================================================================
+   لمسات Pure CSS 3D والبطائق المتحركة الخفيفة (transform & opacity فقط)
+   ============================================================================ */
+
+.perspective-stage {
+  perspective: 1100px;
+}
+
+.card-3d {
+  position: relative;
+  transform-style: preserve-3d;
+  box-shadow: var(--card-3d-shadow);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease;
+  will-change: transform;
+}
+
+.card-3d-primary {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 6px 0 #9f111f,
+    0 16px 32px -10px rgba(214, 25, 44, 0.45);
+}
+
+.dark .card-3d-primary {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 6px 0 #8f1422,
+    0 18px 34px -10px rgba(0, 0, 0, 0.65);
+}
+
+.card-3d-secondary {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 6px 0 #14161a,
+    0 16px 30px -10px rgba(26, 29, 33, 0.42);
+}
+
+.dark .card-3d-secondary {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 6px 0 #101318,
+    0 18px 34px -10px rgba(0, 0, 0, 0.72);
+}
+
+.card-3d-tilt {
+  position: relative;
+  overflow: hidden;
+  transform-style: preserve-3d;
+  transform: perspective(1000px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateZ(0);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.card-3d-tilt::after {
+  content: '';
+  position: absolute;
+  inset: -40% -60%;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 40%,
+    var(--card-3d-shimmer) 50%,
+    transparent 60%
+  );
+  opacity: 0;
+  transform: translateX(-35%);
+  transition: opacity 260ms ease, transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card-3d:hover,
+  .card-3d-tilt:hover {
+    box-shadow: var(--card-3d-shadow-hover);
+  }
+  .card-3d-tilt:hover::after {
+    opacity: 1;
+    transform: translateX(35%);
+  }
+  .card-3d-primary:hover {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.34),
+      0 7px 0 #9f111f,
+      0 22px 38px -10px rgba(214, 25, 44, 0.52);
+  }
+  .card-3d-secondary:hover {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      0 7px 0 #14161a,
+      0 22px 38px -10px rgba(26, 29, 33, 0.5);
+  }
+}
+
+.card-3d:active,
+.card-3d-tilt:active {
+  transform: perspective(1000px) translateY(2px) scale(0.988);
+}
+
+.card-3d-pop {
+  transform: translateZ(14px);
+}
+
+.icon-3d-badge {
+  box-shadow: var(--icon-3d-bevel);
+  transform: translateZ(12px);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 200ms ease,
+    color 200ms ease;
+}
+
+.icon-3d-layered {
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.38),
+    0 4px 0 rgba(0, 0, 0, 0.22),
+    0 10px 18px -4px rgba(0, 0, 0, 0.32);
+  transform: translateZ(16px);
+}
+
+.fab-3d {
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.35),
+    0 5px 0 #96101d,
+    0 12px 24px -4px rgba(214, 25, 44, 0.48);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease;
+  will-change: transform;
+}
+
+.dark .fab-3d {
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.25),
+    0 5px 0 #82121f,
+    0 14px 26px -4px rgba(0, 0, 0, 0.65);
+}
+
+.fab-3d:active {
+  transform: translateY(3px) scale(0.95);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.22),
+    0 2px 0 #96101d,
+    0 6px 12px -4px rgba(214, 25, 44, 0.42);
+}
+
+/* البطاقة القابلة للقلب 3D */
+.flip-card {
+  perspective: 1200px;
+}
+
+.flip-card-inner {
+  position: relative;
+  width: 100%;
+  transform-style: preserve-3d;
+  transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.flip-card-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.flip-card-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flip-card-back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+}
+
+/* حركات الدخول المتتالية والطفو ونبض الطوارئ */
+@keyframes awn-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes awn-float-slow {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes awn-emergency-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.03);
+    opacity: 0.92;
+  }
+}
+
+.animate-fade-up {
+  animation: awn-fade-up 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stagger-item {
+  animation: awn-fade-up 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger-i, 0) * 48ms);
+}
+
+.animate-float-slow {
+  animation: awn-float-slow 3.8s ease-in-out infinite;
+}
+
+.animate-emergency-pulse {
+  animation: awn-emergency-pulse 2.4s ease-in-out infinite;
+}
+
+/* احترام إعداد تقليل الحركة في الهاتف */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-fade-up,
+  .stagger-item,
+  .animate-float-slow,
+  .animate-emergency-pulse {
+    animation: none !important;
+  }
+
+  .card-3d,
+  .card-3d-tilt,
+  .card-3d-tilt::after,
+  .icon-3d-badge,
+  .fab-3d,
+  .flip-card-inner {
+    transition: none !important;
+  }
+
+  .card-3d-tilt,
+  .card-3d-tilt:active,
+  .card-3d:active,
+  .fab-3d:active {
+    transform: none !important;
+  }
+
+  .card-3d-tilt::after {
+    display: none !important;
+  }
 }

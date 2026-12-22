@@ -126,7 +126,7 @@ export function WorkersTab({
       setToast(doneText);
       await onRefresh();
     } catch (err) {
-      setToast(err instanceof Error ? err.message : 'تعذّر تحديث العامل.');
+      setToast(err instanceof Error ? err.message : 'تعذّر تحديث مقدّم الخدمة.');
     } finally {
       setBusyId(null);
     }
@@ -260,10 +260,10 @@ export function WorkersTab({
         </div>
       </div>
 
-      {/* قائمة العمال */}
+      {/* قائمة مقدّمي الخدمة */}
       {filteredWorkers.length === 0 ? (
         <div className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-8 text-center text-xs font-bold text-[var(--text-secondary)]">
-          لا يوجد عمال مطابقون للفلاتر الحالية.
+          لا يوجد مقدّمو خدمة مطابقون للفلاتر الحالية.
         </div>
       ) : (
         <div className="space-y-3">
@@ -407,7 +407,7 @@ export function WorkersTab({
                     onChange={(e) =>
                       setNotesDraft((prev) => ({ ...prev, [worker.id]: e.target.value }))
                     }
-                    placeholder="ملاحظات الإدارة الخاصة بهذا العامل..."
+                    placeholder="ملاحظات الإدارة الخاصة بمقدّم الخدمة..."
                     className="flex-1 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3 py-2 outline-none"
                   />
                   <button
@@ -433,7 +433,7 @@ export function WorkersTab({
                     type="button"
                     disabled={busyId === worker.id}
                     onClick={() =>
-                      void updateWorker(worker.id, { status: 'approved' }, 'تم اعتماد العامل.')
+                      void updateWorker(worker.id, { status: 'approved' }, 'تم اعتماد مقدّم الخدمة.')
                     }
                     className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 font-black text-white hover:bg-emerald-700"
                   >
@@ -444,7 +444,7 @@ export function WorkersTab({
                     type="button"
                     disabled={busyId === worker.id}
                     onClick={() =>
-                      void updateWorker(worker.id, { status: 'rejected' }, 'تم رفض العامل.')
+                      void updateWorker(worker.id, { status: 'rejected' }, 'تم رفض مقدّم الخدمة.')
                     }
                     className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-2 font-black text-white hover:bg-rose-700"
                   >
@@ -455,7 +455,7 @@ export function WorkersTab({
                     type="button"
                     disabled={busyId === worker.id}
                     onClick={() =>
-                      void updateWorker(worker.id, { status: 'suspended' }, 'تم إيقاف العامل.')
+                      void updateWorker(worker.id, { status: 'suspended' }, 'تم إيقاف مقدّم الخدمة.')
                     }
                     className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-muted)] px-3 py-2 font-bold"
                   >
@@ -471,7 +471,7 @@ export function WorkersTab({
                         void updateWorker(
                           worker.id,
                           { profile_update_needs_review: false },
-                          'تم تأكيد مراجعة تحديثات العامل وصوره.'
+                          'تم تأكيد مراجعة تحديثات مقدّم الخدمة وصوره.'
                         )
                       }
                       className="inline-flex items-center gap-1 rounded-xl bg-[var(--brand-accent)] px-3 py-2 font-black text-white"
@@ -526,7 +526,7 @@ export function WorkersTab({
               </button>
             </div>
             <p className="text-xs leading-5 text-[var(--text-secondary)]">
-              تُعرض هذه الكلمة العشوائية لمرة واحدة فقط ولا تُخزّن كنص مكشوف. سلّمها للعامل الآن:
+              تُعرض هذه الكلمة العشوائية لمرة واحدة فقط ولا تُخزّن كنص مكشوف. سلّمها لمقدّم الخدمة الآن:
             </p>
             <div
               dir="ltr"

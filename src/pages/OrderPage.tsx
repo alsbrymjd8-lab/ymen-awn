@@ -399,7 +399,7 @@ export function OrderPage() {
 
           {isEmergency && (
             <p className="mt-3 rounded-2xl border border-[var(--brand-emergency)]/25 bg-[var(--brand-emergency-soft)] px-3.5 py-2.5 text-xs font-bold leading-5 text-[var(--brand-emergency)]">
-              رسوم خدمة الطوارئ أعلى قليلاً لتوفير عامل مستعجل على مدار 24 ساعة.
+              رسوم خدمة الطوارئ أعلى قليلاً لتوفير مقدّم خدمة مستعجل على مدار 24 ساعة.
               {emergencyNote ? ` (${emergencyNote})` : ''}
             </p>
           )}

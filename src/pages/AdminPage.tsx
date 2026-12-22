@@ -258,7 +258,7 @@ export function AdminPage() {
 
   const tabs: Array<{ key: AdminTab; label: string; icon: typeof ClipboardList; badge?: number }> = [
     { key: 'orders', label: 'الطلبات', icon: ClipboardList, badge: newOrdersCount },
-    { key: 'workers', label: 'العمال', icon: Users, badge: pendingWorkersBadge },
+    { key: 'workers', label: 'مقدّمو الخدمة', icon: Users, badge: pendingWorkersBadge },
     { key: 'agents', label: 'المناديب', icon: UserCheck },
     { key: 'catalog', label: 'المهن والمناطق', icon: FolderCog },
     { key: 'notifications', label: 'الإشعارات', icon: Bell },
@@ -276,7 +276,7 @@ export function AdminPage() {
           <div>
             <h1 className="text-lg font-black sm:text-xl">لوحة إدارة عون 2.0</h1>
             <p className="text-xs text-slate-300">
-              {orders.length} طلبات • {workers.length} عمال •{' '}
+              {orders.length} طلبات • {workers.length} مقدّم خدمة •{' '}
               {profiles.filter((p) => p.role === 'agent').length} مناديب
             </p>
           </div>

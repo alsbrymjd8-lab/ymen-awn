@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
+  ArrowLeftRight,
   Bell,
   Briefcase,
   Check,
@@ -34,6 +35,7 @@ import type {
 import { compressImageToBase64 } from '../utils/image';
 import { buildWhatsAppUrl } from '../utils/phone';
 import { registerWorkerPushNotifications } from '../utils/pushNotifications';
+import { clearSelectedRole, isNativeAppPlatform } from '../utils/rolePreference';
 
 type DashboardTab = 'orders' | 'payouts' | 'notifications' | 'profile';
 
@@ -356,7 +358,7 @@ export function WorkerDashboardPage() {
   const handleShareApp = async () => {
     const shareData = {
       title: 'منصة عون',
-      text: 'منصة عون لطلب العمال والفنيين الموثوقين في اليمن',
+      text: 'منصة عون لطلب مقدّمي الخدمة والفنيين الموثوقين في اليمن',
       url: window.location.origin,
     };
     if (navigator.share) {
@@ -393,14 +395,14 @@ export function WorkerDashboardPage() {
       <div className="mx-auto max-w-md px-4 py-12 text-center">
         <div className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-6 shadow-[var(--shadow-card)]">
           <p className="text-sm font-black text-[var(--text-primary)]">
-            لم يتم ربط ملف عامل بهذا الحساب بعد.
+            لم يتم ربط ملف مهني بهذا الحساب بعد.
           </p>
           <p className="mt-1.5 text-xs leading-6 text-[var(--text-secondary)]">
-            تواصل مع فريق عون عبر واتساب لتفعيل ملفك أو سجّل كعامل جديد.
+            تواصل مع فريق عون عبر واتساب لتفعيل ملفك أو انضم كمقدّم خدمة جديد.
           </p>
           <div className="mt-5 flex justify-center gap-2">
             <a
-              href={buildWhatsAppUrl(supportPhone, 'السلام عليكم، أرجو ربط حسابي بملف العامل.')}
+              href={buildWhatsAppUrl(supportPhone, 'السلام عليكم، أرجو ربط حسابي بملف مقدّم الخدمة.')}
               target="_blank"
               rel="noopener noreferrer"
               className="rounded-2xl bg-emerald-600 px-4 py-2.5 text-xs font-black text-white"
@@ -425,8 +427,8 @@ export function WorkerDashboardPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4 px-4 pb-28 pt-4 sm:px-6 sm:pt-6 md:pb-12">
-      {/* البطاقة العلوية النظيفة */}
-      <section className="overflow-hidden rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
+      {/* البطاقة العلوية النظيفة بلمسة 3D */}
+      <section className="card-3d overflow-hidden rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)]">
         <div className="flex flex-wrap items-center gap-3.5 p-4 sm:p-5">
           <span className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
             <UserCircle2 className="h-9 w-9" />
@@ -556,10 +558,11 @@ export function WorkerDashboardPage() {
               لا توجد طلبات مسندة إليك حالياً.
             </div>
           ) : (
-            orders.map((order) => (
+            orders.map((order, idx) => (
               <article
                 key={order.id}
-                className="space-y-3 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)]"
+                style={{ '--stagger-i': Math.min(idx, 8) } as CSSProperties}
+                className="stagger-item card-3d space-y-3 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -598,7 +601,7 @@ export function WorkerDashboardPage() {
                   </p>
                 </div>
 
-                {/* أجر العامل المتفق عليه فقط — بلا عمولة ولا سعر إجمالي */}
+                {/* أجر مقدّم الخدمة المتفق عليه فقط — بلا عمولة ولا سعر إجمالي */}
                 <div className="flex items-center justify-between rounded-2xl border border-[var(--brand-accent)]/30 bg-[var(--brand-accent-soft)] px-3.5 py-2.5">
                   <span className="text-xs font-bold text-[var(--text-primary)]">
                     أجرتك المتفق عليها
@@ -633,7 +636,7 @@ export function WorkerDashboardPage() {
       {activeTab === 'payouts' && (
         <section className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-3xl border border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft)] p-4">
+            <div className="card-3d rounded-3xl border border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft)] p-4">
               <span className="block text-[11px] font-bold text-[var(--text-secondary)]">
                 المبالغ المعلّقة عند عون
               </span>
@@ -641,7 +644,7 @@ export function WorkerDashboardPage() {
                 {formatYer(payoutSummary.pendingTotal)}
               </strong>
             </div>
-            <div className="rounded-3xl border border-emerald-500/30 bg-emerald-500/10 p-4">
+            <div className="card-3d rounded-3xl border border-emerald-500/30 bg-emerald-500/10 p-4">
               <span className="block text-[11px] font-bold text-[var(--text-secondary)]">
                 المبالغ المحوّلة
               </span>
@@ -892,7 +895,7 @@ export function WorkerDashboardPage() {
                 <span>اتصال</span>
               </a>
               <a
-                href={buildWhatsAppUrl(supportPhone, `مرحباً فريق عون، أنا العامل: ${worker.full_name}`)}
+                href={buildWhatsAppUrl(supportPhone, `مرحباً فريق عون، أنا مقدّم الخدمة: ${worker.full_name}`)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/12 px-2.5 py-1.5 text-emerald-700 dark:text-emerald-400"
@@ -916,6 +919,20 @@ export function WorkerDashboardPage() {
             <span className="text-[var(--text-primary)]">تغيير المظهر</span>
             <ThemeToggle />
           </div>
+
+          {isNativeAppPlatform() && (
+            <button
+              type="button"
+              onClick={() => {
+                clearSelectedRole();
+                navigate('/', { replace: true });
+              }}
+              className="flex w-full items-center justify-between px-4 py-3.5 text-[var(--text-primary)] transition hover:bg-[var(--surface-bg)]"
+            >
+              <span>تبديل الدور</span>
+              <ArrowLeftRight className="h-4 w-4 text-[var(--brand-primary)]" />
+            </button>
+          )}
 
           <button
             type="button"

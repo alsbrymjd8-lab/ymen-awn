@@ -201,7 +201,7 @@ export function CustomerOrderCard({
   };
 
   return (
-    <article className="overflow-hidden rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
+    <article className="card-3d overflow-hidden rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)]">
       {/* الرأس: رقم الطلب + الخدمة + شارة الطوارئ */}
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-soft)] px-4 py-3.5 sm:px-5">
         <div className="min-w-0">
@@ -309,7 +309,7 @@ export function CustomerOrderCard({
         {view.status === 'new' && (
           <div className="space-y-3">
             <p className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-xs font-semibold leading-6 text-[var(--text-primary)] sm:text-sm">
-              تم استلام طلبك. يتواصل فريق عون الآن مع العمال المناسبين لتحديد السعر والموعد.
+              تم استلام طلبك. يتواصل فريق عون الآن مع مقدّمي الخدمة المناسبين لتحديد السعر والموعد.
             </p>
             <div className="flex flex-wrap gap-2">
               <button
@@ -362,7 +362,7 @@ export function CustomerOrderCard({
 
             {/* سياسة الإلغاء */}
             <p className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2 text-[11px] font-semibold leading-5 text-[var(--text-secondary)]">
-              قبل تحرك العامل: استرجاع كامل المبلغ. بعد التحرك/الوصول: يُخصم مبلغ مواصلات بسيط.
+              قبل تحرك مقدّم الخدمة: استرجاع كامل المبلغ. بعد التحرك/الوصول: يُخصم مبلغ مواصلات بسيط.
             </p>
 
             {/* مربع الإقرار الإجباري بالنص الدقيق */}
@@ -374,7 +374,7 @@ export function CustomerOrderCard({
                 className="mt-1 h-4 w-4 shrink-0 accent-[#D6192C]"
               />
               <span>
-                أقرّ بأن الإشراف المباشر أثناء العمل مسؤوليتي، وأن ضمان عون يشمل إنجاز الخدمة وأجر العامل فقط ولا يشمل أي تلف تتجاوز قيمته أجر العامل.
+                أقرّ بأن الإشراف المباشر أثناء العمل مسؤوليتي، وأن ضمان عون يشمل إنجاز الخدمة وأجر مقدّم الخدمة فقط ولا يشمل أي تلف تتجاوز قيمته أجر مقدّم الخدمة.
               </span>
             </label>
 
@@ -533,7 +533,7 @@ export function CustomerOrderCard({
         {/* الحالة: payment_submitted */}
         {view.status === 'payment_submitted' && (
           <p className="rounded-2xl border border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft)] px-4 py-3 text-xs font-bold leading-6 text-[var(--text-primary)] sm:text-sm">
-            تم رفع سند الدفع. فريق عون يتحقق منه وسيتواصل معك هاتفياً لتأكيد تحرك العامل.
+            تم رفع سند الدفع. فريق عون يتحقق منه وسيتواصل معك هاتفياً لتأكيد تحرك مقدّم الخدمة.
           </p>
         )}
 
@@ -542,7 +542,7 @@ export function CustomerOrderCard({
           <div className="space-y-3">
             <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs leading-6 text-[var(--text-primary)] sm:text-sm">
               <p className="font-black text-emerald-700 dark:text-emerald-400">
-                تم التأكيد. العامل مخصّص لك في الموعد المحدد
+                تم التأكيد. مقدّم الخدمة مخصّص لك في الموعد المحدد
               </p>
               {view.worker_first_name && (
                 <p className="mt-1 font-bold">
@@ -563,7 +563,7 @@ export function CustomerOrderCard({
                 onClick={() => setShowRatingForm(true)}
                 className="w-full rounded-2xl bg-[var(--brand-primary)] px-4 py-3 text-xs font-black text-white transition hover:bg-[var(--brand-primary-hover)] sm:text-sm"
               >
-                تأكيد انتهاء العمل وتقييم العامل
+                تأكيد انتهاء العمل وتقييم الخدمة
               </button>
             )}
           </div>
@@ -572,7 +572,7 @@ export function CustomerOrderCard({
         {/* الحالة: pending_admin_review */}
         {view.status === 'pending_admin_review' && (
           <p className="rounded-2xl border border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft)] px-4 py-3 text-xs font-bold leading-6 text-[var(--text-primary)] sm:text-sm">
-            أبلغنا العامل بإنجاز العمل. يرجى تأكيد رضاك وتقييم الخدمة حتى نُتم الإغلاق.
+            أبلغنا مقدّم الخدمة بإنجاز العمل. يرجى تأكيد رضاك وتقييم الخدمة حتى نُتم الإغلاق.
           </p>
         )}
 

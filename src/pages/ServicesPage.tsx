@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, PlusCircle, Search, X } from 'lucide-react';
 import { dataAdapter } from '../services/dataService';
@@ -198,15 +198,16 @@ export function ServicesPage() {
                 </div>
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {items.map((trade) => {
+                  {items.map((trade, idx) => {
                     const { icon: Icon } = getTradeVisual(trade.name);
                     return (
                       <Link
                         key={trade.id}
+                        style={{ '--stagger-i': Math.min(idx, 10) } as CSSProperties}
                         to={`/order?trade=${encodeURIComponent(trade.id)}`}
-                        className="group flex items-center gap-3 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-3.5 shadow-[var(--shadow-card)] transition hover:border-[var(--brand-accent)]/50 active:scale-[0.99]"
+                        className="stagger-item card-3d group flex items-center gap-3 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-3.5 transition hover:border-[var(--brand-primary)]/45 active:scale-[0.99]"
                       >
-                        <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] transition group-hover:bg-[var(--brand-accent)] group-hover:text-white dark:text-[var(--brand-accent)]">
+                        <span className="icon-3d-badge inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] group-hover:bg-[var(--brand-primary)] group-hover:text-white">
                           <Icon className="h-5 w-5" strokeWidth={1.9} />
                         </span>
                         <span className="min-w-0 flex-1 text-sm font-bold leading-5 text-[var(--text-primary)]">

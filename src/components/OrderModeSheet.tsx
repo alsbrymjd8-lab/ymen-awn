@@ -99,7 +99,7 @@ export function OrderModeSheet({ isOpen, onClose }: OrderModeSheetProps) {
             <div className="min-w-0 flex-1">
               <span className="flex items-center gap-1.5 text-sm font-black text-[var(--brand-emergency)] sm:text-base">
                 <span>طوارئ 24 ساعة</span>
-                <span className="rounded-full bg-[var(--brand-emergency)] px-2 py-0.5 text-[10px] font-black text-white">
+                <span className="animate-emergency-pulse rounded-full bg-[var(--brand-emergency)] px-2 py-0.5 text-[10px] font-black text-white">
                   عاجل
                 </span>
               </span>

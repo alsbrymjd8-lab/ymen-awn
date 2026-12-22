@@ -173,7 +173,7 @@ export function AgentPage() {
             بوابة المناديب الميدانيين
           </h1>
           <p className="mt-1 text-center text-xs text-[var(--text-secondary)]">
-            مخصصة لمناديب عون المعتمدين لتسجيل العمال فقط
+            مخصصة لمناديب عون المعتمدين لتسجيل مقدّمي الخدمة فقط
           </p>
 
           {loginError && (
@@ -259,7 +259,7 @@ export function AgentPage() {
               {session.profile.full_name}
             </h1>
             <p className="text-[11px] text-slate-300">
-              بوابة المندوب الميداني • {workers.length} عمال مضافين
+              بوابة المندوب الميداني • {workers.length} مقدّم خدمة مضاف
             </p>
           </div>
         </div>
@@ -288,7 +288,7 @@ export function AgentPage() {
           }`}
         >
           <UserPlus className="h-4 w-4" />
-          <span>تسجيل عامل جديد</span>
+          <span>تسجيل مقدّم خدمة جديد</span>
         </button>
         <button
           type="button"
@@ -303,7 +303,7 @@ export function AgentPage() {
           }`}
         >
           <ClipboardList className="h-4 w-4" />
-          <span>العمال الذين أضفتهم ({workers.length})</span>
+          <span>مقدّمو الخدمة الذين أضفتهم ({workers.length})</span>
         </button>
       </div>
 
@@ -321,7 +321,7 @@ export function AgentPage() {
           agentName={session.profile.full_name}
           onSuccess={(result) => {
             setSavedNotice(
-              `تم تسجيل العامل «${result.fullName}» وإرساله لمراجعة إدارة عون بنجاح.`
+              `تم تسجيل مقدّم الخدمة «${result.fullName}» وإرساله لمراجعة إدارة عون بنجاح.`
             );
             void loadAgentData();
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -330,14 +330,14 @@ export function AgentPage() {
       ) : (
         <section className="space-y-3">
           <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-4 py-3 text-xs font-bold text-[var(--text-secondary)]">
-            إجمالي العمال الذين أضفتهم:{' '}
+            إجمالي مقدّمي الخدمة الذين أضفتهم:{' '}
             <strong className="text-[var(--text-primary)]">{workers.length}</strong>{' '}
             — تُخفى صور الهوية والعناوين الدقيقة تلقائياً بعد الحفظ لحماية الخصوصية.
           </div>
 
           {workers.length === 0 ? (
             <div className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-8 text-center text-xs font-bold text-[var(--text-secondary)]">
-              لم تضف أي عامل بعد.
+              لم تضف أي مقدّم خدمة بعد.
             </div>
           ) : (
             workers.map((w) => {

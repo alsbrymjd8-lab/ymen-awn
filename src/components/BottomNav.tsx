@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
+  Briefcase,
   ClipboardList,
   Grid2x2,
   Home,
   Plus,
-  UserCircle2,
 } from 'lucide-react';
 import { OrderModeSheet } from './OrderModeSheet';
 
@@ -50,16 +50,16 @@ export function BottomNav() {
             )}
           </NavLink>
 
-          {/* 3) الزر الدائري البارز في المنتصف: اطلب */}
+          {/* 3) الزر الدائري العائم 3D في المنتصف: اطلب */}
           <div className="flex flex-col items-center justify-center">
             <button
               type="button"
               onClick={() => setSheetOpen(true)}
               aria-label="اطلب خدمة"
-              className="group -mt-7 flex h-14 w-14 flex-col items-center justify-center rounded-full border-4 border-[var(--surface-bg)] bg-[var(--brand-primary)] text-white shadow-[var(--shadow-float)] ring-2 ring-[var(--brand-secondary)]/30 transition hover:bg-[var(--brand-primary-hover)] active:scale-95"
+              className="fab-3d group -mt-7 flex h-14 w-14 flex-col items-center justify-center rounded-full border-4 border-[var(--surface-bg)] bg-[var(--brand-primary)] text-white hover:bg-[var(--brand-primary-hover)]"
             >
               <Plus
-                className="h-6 w-6 text-white transition group-hover:rotate-90"
+                className="h-6 w-6 text-white transition-transform duration-200 group-hover:rotate-90"
                 strokeWidth={2.8}
               />
             </button>
@@ -78,12 +78,12 @@ export function BottomNav() {
             )}
           </NavLink>
 
-          {/* 5) حساب عامل */}
+          {/* 5) حسابي المهني */}
           <NavLink to="/worker" className={navItemClass}>
             {({ isActive }) => (
               <>
-                <UserCircle2 className="h-5 w-5" strokeWidth={isActive ? 2.4 : 1.9} />
-                <span>حساب عامل</span>
+                <Briefcase className="h-5 w-5" strokeWidth={isActive ? 2.4 : 1.9} />
+                <span className="whitespace-nowrap">حسابي المهني</span>
               </>
             )}
           </NavLink>

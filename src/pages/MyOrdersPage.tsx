@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -341,15 +341,20 @@ export function MyOrdersPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {entries.map((entry) => (
-            <CustomerOrderCard
+          {entries.map((entry, idx) => (
+            <div
               key={entry.view.order_code}
-              orderRef={entry.ref}
-              view={entry.view}
-              settings={settings}
-              onRefresh={() => loadAllSavedOrders(true)}
-              onRemoveLocal={handleRemoveLocal}
-            />
+              style={{ '--stagger-i': Math.min(idx, 8) } as CSSProperties}
+              className="stagger-item"
+            >
+              <CustomerOrderCard
+                orderRef={entry.ref}
+                view={entry.view}
+                settings={settings}
+                onRefresh={() => loadAllSavedOrders(true)}
+                onRemoveLocal={handleRemoveLocal}
+              />
+            </div>
           ))}
         </div>
       )}
