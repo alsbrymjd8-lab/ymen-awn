@@ -400,7 +400,7 @@ export function AgentPage() {
   const isAdminPreviewing = profile.role === 'admin';
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-4 px-4 pb-28 pt-4 sm:px-6 sm:pt-6">
+    <div className="mx-auto w-full min-w-0 max-w-2xl space-y-4 overflow-x-clip px-3.5 pb-[max(7.5rem,calc(6.5rem+env(safe-area-inset-bottom)))] pt-4 sm:px-6 sm:pt-6">
       {toast && (
         <div
           role="status"

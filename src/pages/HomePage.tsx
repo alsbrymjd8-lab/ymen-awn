@@ -86,17 +86,17 @@ export function HomePage() {
   }, [visibleTrades]);
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 px-4 pb-8 pt-4 sm:space-y-7 sm:px-6 sm:pt-6">
+    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-6 overflow-x-clip px-3.5 pb-8 pt-4 sm:space-y-7 sm:px-6 sm:pt-6">
       {/* 1) شريط البطائق المنزلق التلقائي + بطاقتان جانبيتان */}
       <section aria-label="الإجراءات السريعة" className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        <div className="lg:col-span-7">
+        <div className="min-w-0 lg:col-span-7">
           <HeroSlider />
         </div>
 
         {/* البطاقتان الجانبيتان */}
-        <div className="perspective-stage grid grid-cols-2 gap-3 lg:col-span-5 lg:grid-cols-1">
+        <div className="perspective-stage grid min-w-0 grid-cols-2 gap-3 lg:col-span-5 lg:grid-cols-1">
           {/* بطاقة الطوارئ 24 ساعة (نبض هادئ وشارة برق) */}
-          <TiltCard className="rounded-3xl" maxTilt={5}>
+          <TiltCard className="min-w-0 rounded-3xl" maxTilt={5}>
             <Link
               to="/order?emergency=true"
               className="card-3d card-3d-primary group relative flex h-full flex-col justify-between overflow-hidden rounded-3xl bg-[var(--brand-emergency)] p-4 text-white transition hover:bg-[var(--brand-emergency-hover)] sm:p-5"
@@ -121,7 +121,7 @@ export function HomePage() {
           </TiltCard>
 
           {/* بطاقة انضم كمقدّم خدمة */}
-          <TiltCard className="rounded-3xl" maxTilt={5}>
+          <TiltCard className="min-w-0 rounded-3xl" maxTilt={5}>
             <Link
               to="/register-worker"
               className="card-3d group flex h-full flex-col justify-between rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 transition hover:border-[var(--brand-primary)]/45 sm:p-5"
@@ -146,8 +146,8 @@ export function HomePage() {
       </section>
 
       {/* 2) شريط المميزات الأفقي المختصر */}
-      <section aria-label="مميزات منصة عون">
-        <div className="no-scrollbar -mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-4">
+      <section aria-label="مميزات منصة عون" className="min-w-0">
+        <div className="no-scrollbar flex w-full max-w-full gap-2.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible lg:grid-cols-4">
           {TRUST_FEATURES.map((item, idx) => {
             const Icon = item.icon;
             return (
@@ -219,7 +219,7 @@ export function HomePage() {
             </button>
           </div>
         ) : (
-          <div className="perspective-stage grid grid-cols-3 gap-2.5 sm:gap-3.5">
+          <div className="perspective-stage grid grid-cols-3 gap-2 sm:gap-3.5">
             {topNineTrades.map((trade, idx) => {
               const { icon: Icon, shortLabel } = getTradeVisual(trade.name);
               return (
@@ -227,7 +227,7 @@ export function HomePage() {
                   key={trade.id}
                   maxTilt={6}
                   style={{ '--stagger-i': idx } as CSSProperties}
-                  className="stagger-item rounded-3xl"
+                  className="stagger-item min-w-0 rounded-3xl"
                 >
                   <Link
                     to={`/order?trade=${encodeURIComponent(trade.id)}`}

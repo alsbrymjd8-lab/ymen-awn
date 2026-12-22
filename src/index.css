@@ -95,20 +95,46 @@
 }
 
 @layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html {
     font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     scroll-behavior: smooth;
     background-color: var(--surface-bg);
     color: var(--text-primary);
+    max-width: 100%;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
   }
 
   body {
     margin: 0;
     min-height: 100vh;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
     background-color: var(--surface-bg);
     color: var(--text-primary);
     -webkit-tap-highlight-color: transparent;
     transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  #root {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  img,
+  svg,
+  video,
+  canvas {
+    max-width: 100%;
   }
 
   ::selection {
@@ -132,6 +158,8 @@
 
 .perspective-stage {
   perspective: 1100px;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .card-3d {

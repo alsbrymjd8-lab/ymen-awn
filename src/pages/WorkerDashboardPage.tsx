@@ -844,7 +844,7 @@ export function WorkerDashboardPage() {
   );
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-4 px-4 pb-28 pt-4 sm:px-6 sm:pt-5">
+    <div className="mx-auto w-full min-w-0 max-w-2xl space-y-4 overflow-x-clip px-3.5 pb-[max(7.5rem,calc(6.5rem+env(safe-area-inset-bottom)))] pt-4 sm:px-6 sm:pt-5">
       {/* شريط الترحيب بعد إتمام التسجيل الإجباري مباشرة */}
       {showWelcomeBanner && (
         <div className="flex items-start gap-2.5 rounded-3xl border border-emerald-500/35 bg-emerald-500/12 p-4 text-xs font-bold leading-6 text-[var(--text-primary)] shadow-[var(--shadow-card)] sm:text-sm">
@@ -880,11 +880,11 @@ export function WorkerDashboardPage() {
           التبويب 1: مهامي
           ================================================================== */}
       {activeTab === 'orders' && (
-        <section className="space-y-4">
+        <section className="min-w-0 space-y-4">
           {/* شريط الإحصاءات الأحمر المقسّم + زر التوفر اليومي */}
-          <div className="card-3d card-3d-primary overflow-hidden rounded-3xl bg-[var(--brand-primary)] text-white">
-            <div className="flex items-center justify-between gap-3 px-4 pt-4">
-              <div className="flex min-w-0 items-center gap-2.5">
+          <div className="card-3d card-3d-primary min-w-0 overflow-hidden rounded-3xl bg-[var(--brand-primary)] text-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 {effectiveAvatarPreviewSrc ? (
                   <img
                     src={effectiveAvatarPreviewSrc}
@@ -898,11 +898,11 @@ export function WorkerDashboardPage() {
                     className="h-11 w-11 border-white/25 bg-white/15 text-white/90"
                   />
                 )}
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <h1 className="truncate text-base font-black text-white sm:text-lg">
                     {worker.full_name}
                   </h1>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-black text-white">
+                  <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-black text-white">
                     {statusInfo.label}
                   </span>
                 </div>
@@ -912,8 +912,8 @@ export function WorkerDashboardPage() {
               </span>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 divide-x divide-x-reverse divide-white/25 border-t border-white/20 py-3">
-              <div className="px-3 text-center">
+            <div className="mt-4 grid min-w-0 grid-cols-2 divide-x divide-x-reverse divide-white/25 border-t border-white/20 py-3">
+              <div className="min-w-0 px-2 text-center sm:px-3">
                 <span className="block text-[11px] font-bold text-white/85">
                   الطلبات المكتملة
                 </span>
@@ -1006,11 +1006,11 @@ export function WorkerDashboardPage() {
                 <article
                   key={order.id}
                   style={{ '--stagger-i': Math.min(idx, 8) } as CSSProperties}
-                  className="stagger-item card-3d space-y-3 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4"
+                  className="stagger-item card-3d min-w-0 space-y-3 overflow-hidden rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span
                           dir="ltr"
                           className="rounded-lg bg-[var(--brand-primary-soft)] px-2 py-0.5 text-xs font-black text-[var(--brand-primary)] dark:text-[var(--brand-accent)]"
@@ -1024,29 +1024,29 @@ export function WorkerDashboardPage() {
                           </span>
                         )}
                       </div>
-                      <h2 className="mt-1.5 text-sm font-black text-[var(--text-primary)]">
+                      <h2 className="mt-1.5 break-words text-sm font-black text-[var(--text-primary)]">
                         {order.service_name}
                       </h2>
                     </div>
 
-                    <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2.5 py-1 text-[10px] font-extrabold text-[var(--text-primary)]">
+                    <span className="max-w-full shrink-0 break-words rounded-full border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2.5 py-1 text-[10px] font-extrabold text-[var(--text-primary)]">
                       {ORDER_STATUS_AR[order.status] ?? order.status}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 gap-2 rounded-2xl bg-[var(--surface-bg)] p-3 text-xs sm:grid-cols-2">
-                    <p className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-                      <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--brand-accent)]" />
-                      <span>{order.general_area}</span>
+                    <p className="flex min-w-0 items-start gap-1.5 font-semibold text-[var(--text-primary)]">
+                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-accent)]" />
+                      <span className="min-w-0 break-words">{order.general_area}</span>
                     </p>
-                    <p className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-                      <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--brand-accent)]" />
-                      <span>{order.scheduled_at_note || order.preferred_time}</span>
+                    <p className="flex min-w-0 items-start gap-1.5 font-semibold text-[var(--text-primary)]">
+                      <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-accent)]" />
+                      <span className="min-w-0 break-words">{order.scheduled_at_note || order.preferred_time}</span>
                     </p>
                   </div>
 
                   {/* أجر مقدّم الخدمة المتفق عليه فقط — بلا عمولة وبلا رقم أو موقع العميل الدقيق */}
-                  <div className="flex items-center justify-between rounded-2xl border border-[var(--brand-accent)]/30 bg-[var(--brand-accent-soft)] px-3.5 py-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--brand-accent)]/30 bg-[var(--brand-accent-soft)] px-3.5 py-2.5">
                     <span className="text-xs font-bold text-[var(--text-primary)]">
                       أجرتك الصافية المتفق عليها
                     </span>
@@ -1094,7 +1094,7 @@ export function WorkerDashboardPage() {
           التبويب 2: مستحقاتي
           ================================================================== */}
       {activeTab === 'payouts' && (
-        <section className="space-y-4">
+        <section className="min-w-0 space-y-4">
           <div>
             <h1 className="text-lg font-black text-[var(--text-primary)] sm:text-xl">
               مستحقاتي المالية
@@ -1104,26 +1104,26 @@ export function WorkerDashboardPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="card-3d rounded-3xl border border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft)] p-4">
+          <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:gap-3">
+            <div className="card-3d min-w-0 rounded-3xl border border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft)] p-3.5 sm:p-4">
               <div className="mb-2 inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--brand-primary)] text-white">
                 <Clock className="h-4.5 w-4.5" />
               </div>
               <span className="block text-[11px] font-bold text-[var(--text-secondary)]">
                 إجمالي المعلّق عند عون
               </span>
-              <strong className="mt-1 block text-lg font-black text-[var(--text-primary)] sm:text-xl">
+              <strong className="mt-1 block break-words text-base font-black text-[var(--text-primary)] sm:text-xl">
                 {formatYer(payoutSummary.pendingTotal)}
               </strong>
             </div>
-            <div className="card-3d rounded-3xl border border-emerald-500/30 bg-emerald-500/10 p-4">
+            <div className="card-3d min-w-0 rounded-3xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 sm:p-4">
               <div className="mb-2 inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white">
                 <Wallet className="h-4.5 w-4.5" />
               </div>
               <span className="block text-[11px] font-bold text-[var(--text-secondary)]">
                 إجمالي المحوّل
               </span>
-              <strong className="mt-1 block text-lg font-black text-emerald-700 dark:text-emerald-300 sm:text-xl">
+              <strong className="mt-1 block break-words text-base font-black text-emerald-700 dark:text-emerald-300 sm:text-xl">
                 {formatYer(payoutSummary.paidTotal)}
               </strong>
             </div>
@@ -1142,10 +1142,10 @@ export function WorkerDashboardPage() {
               {payoutSummary.eligible.map((item) => (
                 <article
                   key={item.id}
-                  className="card-3d space-y-1.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 text-xs"
+                  className="card-3d min-w-0 space-y-1.5 overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 text-xs"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span dir="ltr" className="font-black text-[var(--text-primary)]">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <span dir="ltr" className="min-w-0 flex-1 break-words text-right font-black text-[var(--text-primary)]">
                       {item.order_code} — {item.service_name}
                     </span>
                     <span
@@ -1162,14 +1162,14 @@ export function WorkerDashboardPage() {
                     الأجر: {formatYer(item.worker_wage)}
                   </p>
                   {item.payout_method && (
-                    <p className="text-[var(--text-secondary)]">
+                    <p className="break-words text-[var(--text-secondary)]">
                       طريقة الصرف: <strong className="text-[var(--text-primary)]">{PAYOUT_METHOD_LABELS[item.payout_method]}</strong>
                     </p>
                   )}
                   {item.payout_ref_number && (
-                    <p className="text-[var(--text-secondary)]">
+                    <p className="break-words text-[var(--text-secondary)]">
                       رقم العملية / الحوالة:{' '}
-                      <span dir="ltr" className="font-bold text-[var(--text-primary)]">
+                      <span dir="ltr" className="inline-block break-all font-bold text-[var(--text-primary)]">
                         {item.payout_ref_number}
                       </span>
                     </p>
@@ -1185,7 +1185,7 @@ export function WorkerDashboardPage() {
                     </p>
                   )}
                   {item.transfer_fee_note && (
-                    <p className="rounded-xl bg-[var(--surface-bg)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                    <p className="break-words rounded-xl bg-[var(--surface-bg)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
                       ملاحظة رسوم الحوالة: {item.transfer_fee_note}
                     </p>
                   )}
@@ -1200,24 +1200,24 @@ export function WorkerDashboardPage() {
           التبويب 3: ملفي المهني (المعاينة المرتّبة + التعديل والتنسيق)
           ================================================================== */}
       {activeTab === 'profile' && (
-        <section className="space-y-4">
+        <section className="min-w-0 space-y-4">
           {isAdminPreview && (
             <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--brand-primary)]/30 bg-[var(--brand-primary-soft)] px-4 py-3 text-xs font-bold leading-5 text-[var(--text-primary)]">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-primary)] dark:text-[var(--brand-accent)]" />
-              <span>
+              <span className="min-w-0 break-words">
                 التغييرات التي تحفظها هنا تُطبَّق فوراً في ملف هذا الحساب وبصلاحية الإدارة (دون تفعيل تنبيه «تحديثات للمراجعة»).
               </span>
             </div>
           )}
 
           {/* معاينة بطاقة الملف المهني كما يراها فريق عون فقط */}
-          <div className="card-3d overflow-hidden rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)]">
-            <div className="flex items-center justify-between gap-2 bg-[var(--brand-secondary)] px-4 py-2.5 text-[11px] font-extrabold text-white">
-              <span className="inline-flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                <span>معاينة ملفك المهني (كما يراه فريق عون)</span>
+          <div className="card-3d min-w-0 overflow-hidden rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--brand-secondary)] px-4 py-2.5 text-[11px] font-extrabold text-white">
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                <span className="truncate">معاينة ملفك المهني (كما يراه فريق عون)</span>
               </span>
-              <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px]">
+              <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[10px]">
                 خاص بإدارة عون
               </span>
             </div>
@@ -1276,7 +1276,7 @@ export function WorkerDashboardPage() {
                   </p>
 
                   {editingBio.trim() ? (
-                    <p className="text-xs leading-5 text-[var(--text-primary)]">
+                    <p className="break-words text-xs leading-5 text-[var(--text-primary)]">
                       {editingBio.trim()}
                     </p>
                   ) : (
@@ -1292,7 +1292,7 @@ export function WorkerDashboardPage() {
                   {previewTradeLabels.map((label, idx) => (
                     <span
                       key={`${label}-${idx}`}
-                      className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--text-primary)]"
+                      className="max-w-full break-words rounded-xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--text-primary)]"
                     >
                       {label}
                     </span>
@@ -1301,14 +1301,14 @@ export function WorkerDashboardPage() {
               )}
 
               {(keptWorkPaths.length > 0 || pendingWorkPhotos.length > 0) && (
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid min-w-0 grid-cols-3 gap-2">
                   {keptWorkPaths.map((path, idx) => {
                     const src = signedWorkUrls[path];
                     if (!src) {
                       return (
                         <div
                           key={path}
-                          className="flex h-20 items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--surface-bg)] text-[10px] text-[var(--text-secondary)]"
+                          className="flex aspect-square w-full items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--surface-bg)] text-[10px] text-[var(--text-secondary)]"
                         >
                           جاري التحميل...
                         </div>
@@ -1319,9 +1319,9 @@ export function WorkerDashboardPage() {
                         key={path}
                         type="button"
                         onClick={() => setPreviewImg({ src, title: `عمل ${idx + 1}` })}
-                        className="overflow-hidden rounded-xl border border-[var(--border-soft)]"
+                        className="aspect-square w-full overflow-hidden rounded-xl border border-[var(--border-soft)]"
                       >
-                        <img src={src} alt={`عمل ${idx + 1}`} className="h-20 w-full object-cover" />
+                        <img src={src} alt={`عمل ${idx + 1}`} className="h-full w-full object-cover" />
                       </button>
                     );
                   })}
@@ -1330,9 +1330,9 @@ export function WorkerDashboardPage() {
                       key={`pending-${idx}`}
                       type="button"
                       onClick={() => setPreviewImg({ src, title: `عمل جديد ${idx + 1}` })}
-                      className="relative overflow-hidden rounded-xl border border-[var(--brand-primary)]/45"
+                      className="relative aspect-square w-full overflow-hidden rounded-xl border border-[var(--brand-primary)]/45"
                     >
-                      <img src={src} alt={`عمل جديد ${idx + 1}`} className="h-20 w-full object-cover" />
+                      <img src={src} alt={`عمل جديد ${idx + 1}`} className="h-full w-full object-cover" />
                       <span className="absolute bottom-1 right-1 rounded-md bg-[var(--brand-primary)] px-1.5 py-0.5 text-[9px] font-black text-white">
                         جديدة
                       </span>
@@ -1373,7 +1373,7 @@ export function WorkerDashboardPage() {
               ) : (
                 <DefaultAvatar gender={workerGender} size="lg" />
               )}
-              <div className="flex-1 space-y-2">
+              <div className="min-w-0 flex-1 space-y-2">
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -1473,20 +1473,20 @@ export function WorkerDashboardPage() {
               onChange={(e) => void handleSelectWorkPhoto(e)}
               className="hidden"
             />
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid min-w-0 grid-cols-3 gap-2">
               {keptWorkPaths.map((path, idx) => (
                 <div
                   key={path}
-                  className="relative overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)]"
+                  className="relative aspect-square w-full overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)]"
                 >
                   {signedWorkUrls[path] ? (
                     <img
                       src={signedWorkUrls[path]}
                       alt={`عمل سابق ${idx + 1}`}
-                      className="h-24 w-full object-cover"
+                      className="h-full w-full object-cover"
                     />
                   ) : (
-                    <div className="flex h-24 items-center justify-center text-[10px] text-[var(--text-secondary)]">
+                    <div className="flex h-full items-center justify-center text-[10px] text-[var(--text-secondary)]">
                       جاري التحميل...
                     </div>
                   )}
@@ -1506,12 +1506,12 @@ export function WorkerDashboardPage() {
               {pendingWorkPhotos.map((src, idx) => (
                 <div
                   key={`new-${idx}`}
-                  className="relative overflow-hidden rounded-2xl border border-[var(--brand-primary)]/45 bg-[var(--surface-bg)]"
+                  className="relative aspect-square w-full overflow-hidden rounded-2xl border border-[var(--brand-primary)]/45 bg-[var(--surface-bg)]"
                 >
                   <img
                     src={src}
                     alt={`صورة عمل جديدة ${idx + 1}`}
-                    className="h-24 w-full object-cover"
+                    className="h-full w-full object-cover"
                   />
                   <span className="absolute bottom-1 right-1 rounded-md bg-[var(--brand-primary)] px-1.5 py-0.5 text-[9px] font-black text-white">
                     بانتظار الحفظ
@@ -1534,7 +1534,7 @@ export function WorkerDashboardPage() {
                   type="button"
                   onClick={() => workInputRef.current?.click()}
                   disabled={compressingTarget === 'work'}
-                  className="flex h-24 flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-bg)] text-[11px] font-bold text-[var(--text-secondary)] transition hover:border-[var(--brand-primary)]/60 hover:text-[var(--text-primary)]"
+                  className="flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-bg)] text-[11px] font-bold text-[var(--text-secondary)] transition hover:border-[var(--brand-primary)]/60 hover:text-[var(--text-primary)]"
                 >
                   {compressingTarget === 'work' ? (
                     <Loader2 className="h-4.5 w-4.5 animate-spin text-[var(--brand-primary)]" />
@@ -1594,10 +1594,10 @@ export function WorkerDashboardPage() {
           التبويب 4: حسابي
           ================================================================== */}
       {activeTab === 'account' && (
-        <section className="space-y-4">
+        <section className="min-w-0 space-y-4">
           {/* مركز الإشعارات داخل التطبيق */}
-          <div className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
-            <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="min-w-0 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
                   <Bell className="h-4 w-4" />
@@ -1638,11 +1638,11 @@ export function WorkerDashboardPage() {
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="text-xs font-black text-[var(--text-primary)] sm:text-sm">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="break-words text-xs font-black text-[var(--text-primary)] sm:text-sm">
                           {notif.title}
                         </h3>
-                        <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
+                        <p className="mt-1 break-words text-xs leading-5 text-[var(--text-secondary)]">
                           {notif.body}
                         </p>
                       </div>
@@ -1814,19 +1814,19 @@ export function WorkerDashboardPage() {
           {/* الإعدادات والدعم وتسجيل الخروج */}
           <div className="overflow-hidden rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
             <div className="divide-y divide-[var(--border-soft)] text-xs font-bold">
-              <div className="flex items-center justify-between px-4 py-3.5">
-                <span className="text-[var(--text-primary)]">تبديل المظهر (تلقائي / فاتح / داكن)</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5">
+                <span className="min-w-0 text-[var(--text-primary)]">تبديل المظهر</span>
                 <ThemeToggle />
               </div>
 
-              <div className="flex items-center justify-between gap-2 px-4 py-3.5">
-                <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5">
+                <div className="min-w-0">
                   <span className="block text-[var(--text-primary)]">دعم فريق عون</span>
                   <span dir="ltr" className="block text-[11px] font-medium text-[var(--text-secondary)]">
                     {supportPhone}
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2">
                   <a
                     href={`tel:${supportPhone}`}
                     className="inline-flex items-center gap-1 rounded-xl bg-[var(--surface-muted)] px-2.5 py-2 text-[var(--text-primary)]"

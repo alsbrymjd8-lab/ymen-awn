@@ -219,7 +219,7 @@ export function AdminShell({ children }: AdminShellProps) {
         signOutAdmin,
       }}
     >
-      <div className="flex min-h-screen flex-col bg-[var(--surface-bg)] text-[var(--text-primary)]">
+      <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--surface-bg)] text-[var(--text-primary)]">
         {/* القائمة الجانبية اليمنى الثابتة (RTL) على الشاشات الكبيرة lg فأكثر */}
         {showNavigation && session && (
           <aside
@@ -347,20 +347,20 @@ export function AdminShell({ children }: AdminShellProps) {
         )}
 
         {/* مساحة المحتوى الرئيسية (مع هامش أيمن ثابت للقائمة الجانبية على اللابتوب) */}
-        <div className={`flex min-h-screen flex-1 flex-col ${showNavigation ? 'lg:pr-64' : ''}`}>
+        <div className={`flex min-h-screen w-full min-w-0 max-w-full flex-1 flex-col overflow-x-clip ${showNavigation ? 'lg:pr-64' : ''}`}>
           <OfflineBanner />
           <DemoPreviewBanner />
 
           {/* الشريط العلوي (يظهر دائماً على الجوال وعلى شاشة الدخول، ويُخفى جزئياً على اللابتوب عند وجود القائمة الجانبية) */}
           <header
-            className={`sticky top-0 z-30 border-b border-[var(--border-soft)] bg-[var(--nav-bg)] backdrop-blur-md ${
+            className={`sticky top-0 z-30 w-full max-w-full overflow-x-clip border-b border-[var(--border-soft)] bg-[var(--nav-bg)] pt-[env(safe-area-inset-top)] backdrop-blur-md ${
               showNavigation ? 'lg:hidden' : ''
             }`}
           >
-            <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
+            <div className="mx-auto flex w-full min-w-0 max-w-5xl items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
               <Link
                 to={logoTarget}
-                className="flex min-w-0 shrink-0 items-center gap-2.5 transition hover:opacity-90"
+                className="flex min-w-0 items-center gap-2 transition hover:opacity-90 sm:gap-2.5"
                 aria-label="لوحة إدارة عون"
               >
                 <Logo size="md" />
@@ -380,7 +380,7 @@ export function AdminShell({ children }: AdminShellProps) {
             </div>
           </header>
 
-          <main className="flex-1">{children}</main>
+          <main className="w-full min-w-0 max-w-full flex-1 overflow-x-clip">{children}</main>
 
           {showNavigation && (
             <AdminBottomNav

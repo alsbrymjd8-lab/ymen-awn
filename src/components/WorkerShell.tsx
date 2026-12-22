@@ -231,14 +231,14 @@ export function WorkerShell({ children }: WorkerShellProps) {
         switchToCustomerUI,
       }}
     >
-      <div className="flex min-h-screen flex-col bg-[var(--surface-bg)] text-[var(--text-primary)]">
+      <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--surface-bg)] text-[var(--text-primary)]">
         <OfflineBanner />
         <DemoPreviewBanner />
 
         {/* شريط الإدارة العلوي الثابت أثناء وضع الاستعراض والتعديل عن بُعد */}
         {isAdminPreview && previewState && (
-          <div className="sticky top-0 z-50 border-b border-white/10 bg-[var(--brand-secondary)] text-white shadow-md">
-            <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-5">
+          <div className="sticky top-0 z-50 w-full max-w-full overflow-x-clip border-b border-white/10 bg-[var(--brand-secondary)] pt-[env(safe-area-inset-top)] text-white shadow-md">
+            <div className="mx-auto flex w-full min-w-0 max-w-3xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-5">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--brand-primary)] px-2.5 py-0.5 text-[10px] font-black text-white">
                   <ShieldCheck className="h-3 w-3" />
@@ -306,11 +306,11 @@ export function WorkerShell({ children }: WorkerShellProps) {
 
         {/* شريط علوي مستقل لقسم الحرفيين ومقدّمي الخدمة */}
         <header
-          className={`sticky z-40 border-b border-[var(--border-soft)] bg-[var(--nav-bg)] backdrop-blur-md ${
-            isAdminPreview ? 'top-[52px] sm:top-[48px]' : 'top-0'
+          className={`sticky z-40 w-full max-w-full overflow-x-clip border-b border-[var(--border-soft)] bg-[var(--nav-bg)] backdrop-blur-md ${
+            isAdminPreview ? 'top-[52px] sm:top-[48px]' : 'top-0 pt-[env(safe-area-inset-top)]'
           }`}
         >
-          <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
+          <div className="mx-auto flex w-full min-w-0 max-w-3xl items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
             <Link
               to={logoTarget}
               onClick={(e) => {
@@ -319,7 +319,7 @@ export function WorkerShell({ children }: WorkerShellProps) {
                   exitAdminPreview('/admin?tab=profiles');
                 }
               }}
-              className="flex min-w-0 shrink-0 items-center gap-2.5 transition hover:opacity-90"
+              className="flex min-w-0 items-center gap-2 transition hover:opacity-90 sm:gap-2.5"
               aria-label="بوابة مقدّمي الخدمة — عون"
             >
               <Logo size="md" />
@@ -352,7 +352,7 @@ export function WorkerShell({ children }: WorkerShellProps) {
           </div>
         </header>
 
-        <main className="flex-1">{children}</main>
+        <main className="w-full min-w-0 max-w-full flex-1 overflow-x-clip">{children}</main>
 
         {showBottomNav && (
           <WorkerBottomNav

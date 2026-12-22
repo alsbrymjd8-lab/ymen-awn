@@ -144,8 +144,8 @@ export function AgentLoginPage() {
   };
 
   return (
-    <div className="perspective-stage mx-auto flex w-full max-w-md flex-col justify-center px-4 pb-16 pt-8 sm:px-6">
-      <TiltCard className="rounded-3xl" maxTilt={2.5}>
+    <div className="perspective-stage mx-auto flex w-full min-w-0 max-w-md flex-col justify-center overflow-x-clip px-3.5 pb-16 pt-8 sm:px-6">
+      <TiltCard className="min-w-0 rounded-3xl" maxTilt={2.5}>
         <div className="card-3d rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-6 sm:p-7">
           <div className="flex flex-col items-center text-center">
             <span className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-[var(--brand-primary)]/30 bg-[var(--brand-primary-soft)] px-3 py-1 text-[11px] font-black text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">

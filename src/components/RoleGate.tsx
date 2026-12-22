@@ -31,7 +31,7 @@ export function RoleGate({ onSelectRole }: RoleGateProps) {
   return (
     <section
       aria-label="اختيار الدور"
-      className="perspective-stage mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))]"
+      className="perspective-stage mx-auto flex w-full min-w-0 max-w-md flex-1 flex-col justify-center overflow-x-clip px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(2rem,env(safe-area-inset-top))]"
     >
       {/* الأعلى: الشعار واسم المنصة */}
       <div className="mb-8 flex flex-col items-center gap-3 text-center">
@@ -68,8 +68,8 @@ export function RoleGate({ onSelectRole }: RoleGateProps) {
         </TiltCard>
 
         {/* البطاقة 2 — مقدّم الخدمة */}
-        <TiltCard className="rounded-3xl" maxTilt={4}>
-          <div className="card-3d card-3d-secondary flex w-full flex-col items-start gap-4 rounded-3xl bg-[var(--brand-secondary)] p-6 text-right text-white dark:border dark:border-[var(--border-soft)]">
+        <TiltCard className="min-w-0 rounded-3xl" maxTilt={4}>
+          <div className="card-3d card-3d-secondary flex w-full min-w-0 flex-col items-start gap-4 rounded-3xl bg-[var(--brand-secondary)] p-5 text-right text-white dark:border dark:border-[var(--border-soft)] sm:p-6">
             <span className="icon-3d-layered inline-flex h-13 w-13 items-center justify-center rounded-2xl bg-[var(--brand-primary)]/25 text-white ring-1 ring-white/15">
               <Briefcase className="h-6.5 w-6.5" strokeWidth={2.2} />
             </span>

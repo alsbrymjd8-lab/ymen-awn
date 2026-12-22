@@ -229,10 +229,10 @@ function AppShell() {
 
   if (showRoleGate) {
     return (
-      <div className="flex min-h-screen flex-col bg-[var(--surface-bg)] text-[var(--text-primary)]">
+      <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--surface-bg)] text-[var(--text-primary)]">
         <OfflineBanner />
         <DemoPreviewBanner />
-        <main className="flex flex-1 flex-col">
+        <main className="flex w-full min-w-0 max-w-full flex-1 flex-col overflow-x-clip">
           <RoleGate onSelectRole={() => setSelectedRoleState(getSelectedRole())} />
         </main>
       </div>
@@ -247,11 +247,11 @@ function AppShell() {
 
   // 4) واجهة العميل الرئيسية فقط (قسم الحرفيين والمناديب والإدارة جميعها معزولة في أغلفة مستقلة)
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--surface-bg)] text-[var(--text-primary)]">
+    <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--surface-bg)] text-[var(--text-primary)]">
       <OfflineBanner />
       <DemoPreviewBanner />
       <Header />
-      <main className="flex-1">
+      <main className="w-full min-w-0 max-w-full flex-1 overflow-x-clip">
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/services" element={<ServicesPage />} />

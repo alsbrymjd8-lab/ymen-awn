@@ -36,7 +36,7 @@ export function ServicesPage() {
   }, [retryKey]);
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 pb-32 pt-4 sm:px-6 sm:pt-6">
+    <div className="mx-auto w-full min-w-0 max-w-4xl overflow-x-clip px-3.5 pb-32 pt-4 sm:px-6 sm:pt-6">
       <div className="mb-5 space-y-1">
         <h1 className="text-xl font-black text-[var(--text-primary)] sm:text-2xl">
           جميع الخدمات والمهن

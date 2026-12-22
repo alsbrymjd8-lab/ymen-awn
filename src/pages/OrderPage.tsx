@@ -289,7 +289,7 @@ export function OrderPage() {
   );
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 pb-28 pt-4 sm:px-6 sm:pt-6 md:pb-12">
+    <div className="mx-auto w-full min-w-0 max-w-2xl overflow-x-clip px-3.5 pb-28 pt-4 sm:px-6 sm:pt-6 md:pb-12">
       <div className="mb-5">
         <h1 className="text-xl font-black text-[var(--text-primary)] sm:text-2xl">
           طلب خدمة جديدة

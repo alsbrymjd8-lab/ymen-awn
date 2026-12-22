@@ -270,7 +270,7 @@ export function AdminPage() {
   const agentsCount = profiles.filter((p) => p.role === 'agent').length;
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4 px-3.5 pb-28 pt-4 sm:px-6 sm:pt-6 lg:pb-12">
+    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-4 overflow-x-clip px-3.5 pb-[max(7.5rem,calc(6.5rem+env(safe-area-inset-bottom)))] pt-4 sm:px-6 sm:pt-6 lg:pb-12">
       {loadError && (
         <div
           role="alert"

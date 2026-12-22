@@ -214,7 +214,7 @@ export function MyOrdersPage() {
     : '';
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-5 px-4 pb-28 pt-4 sm:px-6 sm:pt-6 md:pb-12">
+    <div className="mx-auto w-full min-w-0 max-w-2xl space-y-5 overflow-x-clip px-3.5 pb-28 pt-4 sm:px-6 sm:pt-6 md:pb-12">
       {/* بطاقة تأكيد أنيقة عند الوصول مباشرة بعد إرسال الطلب */}
       {navState?.newlyCreatedOrderCode && (
         <div className="rounded-3xl border border-emerald-500/35 bg-emerald-500/10 p-5 shadow-[var(--shadow-card)]">

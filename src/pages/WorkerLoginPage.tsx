@@ -108,8 +108,8 @@ export function WorkerLoginPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col justify-center px-4 pb-28 pt-8 sm:px-6 md:pb-12">
-      <div className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-6 shadow-[var(--shadow-card)] sm:p-7">
+    <div className="mx-auto flex w-full min-w-0 max-w-md flex-col justify-center overflow-x-clip px-3.5 pb-28 pt-8 sm:px-6 md:pb-12">
+      <div className="min-w-0 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-5 shadow-[var(--shadow-card)] sm:p-7">
         <div className="flex justify-center">
           <Logo size="lg" />
         </div>
