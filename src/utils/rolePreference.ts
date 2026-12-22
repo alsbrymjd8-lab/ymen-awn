@@ -58,6 +58,9 @@ export function shouldShowRoleGate(
   selectedRole: SelectedRole | null
 ): boolean {
   if (pathname !== '/') return false;
+  // Explicit ?preview_app=1 always displays the two role cards for laptop testing,
+  // even if a role was previously stored in localStorage.
+  if (hasPreviewParamInUrl(search) === '1') return true;
   if (!isAppLikeRoleMode(search)) return false;
   return selectedRole === null;
 }

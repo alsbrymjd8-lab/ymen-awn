@@ -19,6 +19,7 @@ import { WorkerLoginPage } from './pages/WorkerLoginPage';
 import {
   getSelectedRole,
   shouldShowRoleGate,
+  syncPreviewAppMode,
   type SelectedRole,
 } from './utils/rolePreference';
 
@@ -41,6 +42,10 @@ function AppShell() {
     window.addEventListener('awn-role-changed', syncRole);
     return () => window.removeEventListener('awn-role-changed', syncRole);
   }, []);
+
+  useEffect(() => {
+    syncPreviewAppMode(location.search);
+  }, [location.search]);
 
   const showRoleGate = shouldShowRoleGate(
     location.pathname,
