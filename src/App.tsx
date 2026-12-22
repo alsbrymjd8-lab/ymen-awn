@@ -1,26 +1,16 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { AdminShell } from './components/AdminShell';
-import { AgentShell } from './components/AgentShell';
 import { BottomNav } from './components/BottomNav';
 import { DemoPreviewBanner } from './components/DemoPreviewBanner';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { OfflineBanner } from './components/OfflineBanner';
 import { RoleGate } from './components/RoleGate';
-import { WorkerShell } from './components/WorkerShell';
 import { ThemeProvider } from './context/ThemeContext';
-import { AdminLoginPage } from './pages/AdminLoginPage';
-import { AdminPage } from './pages/AdminPage';
-import { AgentLoginPage } from './pages/AgentLoginPage';
-import { AgentPage } from './pages/AgentPage';
 import { HomePage } from './pages/HomePage';
 import { MyOrdersPage } from './pages/MyOrdersPage';
 import { OrderPage } from './pages/OrderPage';
-import { RegisterWorkerPage } from './pages/RegisterWorkerPage';
 import { ServicesPage } from './pages/ServicesPage';
-import { WorkerDashboardPage } from './pages/WorkerDashboardPage';
-import { WorkerLoginPage } from './pages/WorkerLoginPage';
 import { dataAdapter } from './services/dataService';
 import {
   getSelectedRole,
@@ -32,6 +22,55 @@ import {
   syncPreviewAppMode,
   type SelectedRole,
 } from './utils/rolePreference';
+
+// تقسيم الحزم للأقسام المعزولة (Admin / Agent / Worker) حتى لا يحمّل العميل كودها عند فتح /
+const AdminShell = lazy(() =>
+  import('./components/AdminShell').then((m) => ({ default: m.AdminShell }))
+);
+const AdminLoginPage = lazy(() =>
+  import('./pages/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
+);
+const AdminPage = lazy(() =>
+  import('./pages/AdminPage').then((m) => ({ default: m.AdminPage }))
+);
+
+const AgentShell = lazy(() =>
+  import('./components/AgentShell').then((m) => ({ default: m.AgentShell }))
+);
+const AgentLoginPage = lazy(() =>
+  import('./pages/AgentLoginPage').then((m) => ({ default: m.AgentLoginPage }))
+);
+const AgentPage = lazy(() =>
+  import('./pages/AgentPage').then((m) => ({ default: m.AgentPage }))
+);
+
+const WorkerShell = lazy(() =>
+  import('./components/WorkerShell').then((m) => ({ default: m.WorkerShell }))
+);
+const RegisterWorkerPage = lazy(() =>
+  import('./pages/RegisterWorkerPage').then((m) => ({ default: m.RegisterWorkerPage }))
+);
+const WorkerLoginPage = lazy(() =>
+  import('./pages/WorkerLoginPage').then((m) => ({ default: m.WorkerLoginPage }))
+);
+const WorkerDashboardPage = lazy(() =>
+  import('./pages/WorkerDashboardPage').then((m) => ({ default: m.WorkerDashboardPage }))
+);
+
+function PortalLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[var(--surface-bg)] px-4 text-center text-[var(--text-primary)]"
+    >
+      <div className="h-9 w-9 animate-spin rounded-full border-3 border-[var(--border-soft)] border-t-[var(--brand-primary)] dark:border-t-[var(--brand-accent)]" />
+      <p className="text-xs font-extrabold text-[var(--text-secondary)]">
+        جاري التحميل...
+      </p>
+    </div>
+  );
+}
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -91,41 +130,47 @@ function AppShell() {
   // 1) جميع مسارات مقدّم الخدمة معزولة بالكامل داخل WorkerShell
   if (isWorkerRoute(location.pathname)) {
     return (
-      <WorkerShell>
-        <Routes>
-          <Route path="/register-worker" element={<RegisterWorkerPage />} />
-          <Route path="/register-worker/*" element={<Navigate to="/register-worker" replace />} />
-          <Route path="/worker/login" element={<WorkerLoginPage />} />
-          <Route path="/worker" element={<WorkerDashboardPage />} />
-          <Route path="/worker/*" element={<Navigate to="/worker" replace />} />
-        </Routes>
-      </WorkerShell>
+      <Suspense fallback={<PortalLoadingFallback />}>
+        <WorkerShell>
+          <Routes>
+            <Route path="/register-worker" element={<RegisterWorkerPage />} />
+            <Route path="/register-worker/*" element={<Navigate to="/register-worker" replace />} />
+            <Route path="/worker/login" element={<WorkerLoginPage />} />
+            <Route path="/worker" element={<WorkerDashboardPage />} />
+            <Route path="/worker/*" element={<Navigate to="/worker" replace />} />
+          </Routes>
+        </WorkerShell>
+      </Suspense>
     );
   }
 
   // 1.5) جميع مسارات المناديب الميدانيين معزولة بالكامل داخل AgentShell
   if (isAgentRoute(location.pathname)) {
     return (
-      <AgentShell>
-        <Routes>
-          <Route path="/agent/login" element={<AgentLoginPage />} />
-          <Route path="/agent" element={<AgentPage />} />
-          <Route path="/agent/*" element={<Navigate to="/agent" replace />} />
-        </Routes>
-      </AgentShell>
+      <Suspense fallback={<PortalLoadingFallback />}>
+        <AgentShell>
+          <Routes>
+            <Route path="/agent/login" element={<AgentLoginPage />} />
+            <Route path="/agent" element={<AgentPage />} />
+            <Route path="/agent/*" element={<Navigate to="/agent" replace />} />
+          </Routes>
+        </AgentShell>
+      </Suspense>
     );
   }
 
   // 1.75) جميع مسارات لوحة الإدارة معزولة بالكامل داخل AdminShell
   if (isAdminRoute(location.pathname)) {
     return (
-      <AdminShell>
-        <Routes>
-          <Route path="/admin/login" element={<AdminLoginPage />} />
-          <Route path="/admin" element={<AdminPage />} />
-          <Route path="/admin/*" element={<Navigate to="/admin?tab=dashboard" replace />} />
-        </Routes>
-      </AdminShell>
+      <Suspense fallback={<PortalLoadingFallback />}>
+        <AdminShell>
+          <Routes>
+            <Route path="/admin/login" element={<AdminLoginPage />} />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin/*" element={<Navigate to="/admin?tab=dashboard" replace />} />
+          </Routes>
+        </AdminShell>
+      </Suspense>
     );
   }
 

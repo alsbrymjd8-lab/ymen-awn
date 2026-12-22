@@ -729,7 +729,9 @@ alter table public.workers enable row level security;
 alter table public.orders enable row level security;
 alter table public.notifications enable row level security;
 
--- profiles
+-- profiles (منع أي قراءة مباشرة لغير المسجّلين anon)
+revoke all on table public.profiles from anon;
+
 drop policy if exists "profiles_select_self_or_admin" on public.profiles;
 create policy "profiles_select_self_or_admin"
   on public.profiles for select
@@ -1290,12 +1292,13 @@ $$;
 revoke all on function public.get_worker_dashboard_data() from public, anon;
 grant execute on function public.get_worker_dashboard_data() to authenticated;
 
--- 6.7) حل معرّف دخول المندوب (اسم المستخدم أو رقم الهاتف) إلى بريد المصادقة الداخلي دون كشف أي بيانات حساسة أو كلمات مرور
+-- 6.7) حل معرّف دخول المندوب/الإدارة (اسم المستخدم أو رقم الهاتف) إلى بريد المصادقة الداخلي فقط
+-- دون كشف أي بيانات شخصية (لا هاتف ولا اسم ولا سبب تعطيل الحساب).
 create or replace function public.resolve_agent_login_email(p_identifier text)
 returns text
 language plpgsql
 security definer
-set search_path = public, auth
+set search_path = public
 as $$
 declare
   v_raw text;
@@ -1303,21 +1306,30 @@ declare
   v_norm_phone text;
   v_email text;
 begin
-  v_raw := btrim(coalesce(p_identifier, ''));
+  v_raw := lower(btrim(coalesce(p_identifier, '')));
   if v_raw = '' or position('@' in v_raw) > 0 then
     return null;
   end if;
 
-  v_norm_username := lower(regexp_replace(v_raw, '\s+', '', 'g'));
+  v_norm_username := regexp_replace(v_raw, '\s+', '', 'g');
+  if v_norm_username = '' then
+    return null;
+  end if;
+
   v_norm_phone := public.normalize_ye_phone(v_raw);
 
-  -- يبحث فقط في حسابات المناديب (role = 'agent') ولا يكشف حسابات الإدارة أو أي بيانات شخصية
+  -- مطابقة تامة (=) للمستخدمين النشطين فقط (agent / admin) وإرجاع البريد الاصطناعي اللازم للدخول أو null فقط
   select u.email into v_email
   from public.profiles p
   join auth.users u on u.id = p.id
-  where p.role = 'agent'
+  where p.is_active = true
+    and p.role in ('agent', 'admin')
     and (
-      (p.username is not null and p.username = v_norm_username)
+      (
+        v_norm_username ~ '^[a-z0-9._-]{3,32}$'
+        and p.username is not null
+        and p.username = v_norm_username
+      )
       or (
         v_norm_phone ~ '^9677[01378][0-9]{7}$'
         and p.phone is not null
@@ -1331,6 +1343,7 @@ begin
 end;
 $$;
 
+revoke all on function public.resolve_agent_login_email(text) from public;
 grant execute on function public.resolve_agent_login_email(text) to anon, authenticated;
 
 -- 6.8) قائمة مقدّمي الخدمة المسجّلين بواسطة المندوب النشط + إحصاءات الأعداد والحالات فقط (بلا أي بيانات حساسة أو مالية)
