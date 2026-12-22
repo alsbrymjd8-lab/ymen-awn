@@ -224,6 +224,17 @@ export function CustomerOrderCard({
                 <span>ملغي</span>
               </span>
             )}
+            {(view.preferred_worker_gender === 'male' ||
+              view.preferred_worker_gender === 'female') && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-muted)] px-2.5 py-0.5 text-[10px] font-extrabold text-[var(--text-primary)]">
+                <UserCheck className="h-3 w-3 text-[var(--brand-primary)]" />
+                <span>
+                  {view.preferred_worker_gender === 'female'
+                    ? 'التفضيل: مقدّمة خدمة (أنثى)'
+                    : 'التفضيل: مقدّم خدمة (ذكر)'}
+                </span>
+              </span>
+            )}
           </div>
           <h3 className="mt-1.5 text-sm font-black text-[var(--text-primary)] sm:text-base">
             {serviceTitle}

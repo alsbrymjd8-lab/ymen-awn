@@ -8,9 +8,13 @@ export interface Profile {
   id: string;
   full_name: string;
   phone: string;
+  username?: string | null;
+  avatar_path?: string | null;
+  gender?: WorkerGender;
   role: UserRole;
   is_active: boolean;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface AuthSession {
@@ -37,9 +41,14 @@ export interface District {
   sort_order: number;
 }
 
+export type WorkerGender = 'male' | 'female';
+export type PreferredWorkerGender = 'any' | 'male' | 'female';
+
 export interface TradeCategory {
   id: string;
   name: string;
+  icon_name: string;
+  is_active: boolean;
   sort_order: number;
 }
 
@@ -47,6 +56,7 @@ export interface Trade {
   id: string;
   category_id: string;
   name: string;
+  search_keywords: string[];
   is_featured: boolean;
   is_active: boolean;
   sort_order: number;
@@ -77,6 +87,7 @@ export type WorkerIdDocType = 'national_id' | 'passport';
 
 export type WorkerStatusV2 =
   | 'pending_review'
+  | 'needs_docs'
   | 'approved'
   | 'rejected'
   | 'suspended';
@@ -85,6 +96,7 @@ export interface WorkerRecord {
   id: string;
   auth_user_id: string | null;
   full_name: string;
+  gender: WorkerGender;
   trade_ids: string[];
   trades_custom: string[];
   experience_years: number;
@@ -98,8 +110,14 @@ export interface WorkerRecord {
   id_doc_type: WorkerIdDocType;
   id_front_path: string;
   id_back_path: string | null;
+  avatar_path: string | null;
+  bio: string | null;
   work_photo_paths: string[];
   status: WorkerStatusV2;
+  /** سبب الرفض أو ملاحظة الوثائق الناقصة الظاهرة للمندوب فقط (منفصل تماماً عن admin_notes). */
+  review_note: string | null;
+  /** تاريخ آخر إعادة رفع للوثائق من قِبل المندوب. */
+  docs_resubmitted_at: string | null;
   is_available_today: boolean;
   profile_update_needs_review: boolean;
   last_profile_update_at: string | null;
@@ -113,23 +131,55 @@ export interface WorkerRecord {
 }
 
 /**
- * Restricted summary view exposed to agents for workers they registered.
- * Explicitly excludes ID documents, phone numbers, and exact addresses.
+ * Restricted summary view exposed to agents for workers they registered
+ * via safe RPC `get_agent_registered_workers`.
+ * Explicitly excludes ID documents, phone numbers, alt phones, exact addresses, and admin_notes.
  */
 export interface AgentWorkerSummary {
   id: string;
   full_name: string;
-  trade_ids: string[];
-  trades_custom: string[];
-  governorate_id: string;
-  district_id: string | null;
-  custom_area_text: string | null;
+  gender: WorkerGender;
+  trades: string[];
+  area: string;
+  id_doc_type: WorkerIdDocType;
   status: WorkerStatusV2;
+  review_note: string | null;
+  docs_resubmitted_at: string | null;
   created_at: string;
+}
+
+export interface AgentPortalStats {
+  total: number;
+  today: number;
+  this_month: number;
+  pending_review: number;
+  needs_docs: number;
+  approved: number;
+  rejected: number;
+  suspended: number;
+}
+
+export interface AgentRegisteredWorkersPayload {
+  workers: AgentWorkerSummary[];
+  stats: AgentPortalStats;
+}
+
+export interface AgentResubmitDocsInput {
+  worker_id: string;
+  id_doc_type: WorkerIdDocType;
+  id_front_file?: File | Blob | string | null;
+  id_back_file?: File | Blob | string | null;
+}
+
+export interface AgentResubmitDocsResult {
+  ok: boolean;
+  status: WorkerStatusV2;
+  docs_resubmitted_at: string;
 }
 
 export interface RegisterWorkerV2Input {
   full_name: string;
+  gender: WorkerGender;
   trade_ids: string[];
   trades_custom?: string[];
   experience_years: number;
@@ -143,6 +193,8 @@ export interface RegisterWorkerV2Input {
   id_doc_type: WorkerIdDocType;
   id_front_file?: File | Blob | string | null;
   id_back_file?: File | Blob | string | null;
+  avatar_file?: File | Blob | string | null;
+  bio?: string | null;
   work_photo_files?: Array<File | Blob | string>;
   password?: string;
   registered_by_agent_id?: string | null;
@@ -153,12 +205,16 @@ export interface WorkerSelfUpdateInput {
   is_available_today?: boolean;
   trade_ids?: string[];
   trades_custom?: string[];
+  avatar_path?: string | null;
+  bio?: string | null;
   work_photo_paths?: string[];
   fcm_tokens?: string[];
 }
 
 export interface AdminWorkerUpdateInput {
   status?: WorkerStatusV2;
+  review_note?: string | null;
+  docs_resubmitted_at?: string | null;
   admin_notes?: string | null;
   profile_update_needs_review?: boolean;
   auth_user_id?: string | null;
@@ -194,6 +250,7 @@ export interface OrderRecord {
   details: string;
   trade_extra_answers: Record<string, unknown> | null;
   preferred_time: string;
+  preferred_worker_gender: PreferredWorkerGender;
   is_emergency: boolean;
   order_photo_path: string | null;
   status: OrderStatusV2;
@@ -232,6 +289,7 @@ export interface CreateOrderV2Input {
   details: string;
   trade_extra_answers?: Record<string, unknown> | null;
   preferred_time: string;
+  preferred_worker_gender?: PreferredWorkerGender;
   is_emergency?: boolean;
   order_photo_file?: File | Blob | string | null;
 }
@@ -258,6 +316,7 @@ export interface CustomerOrderTrackingView {
   district_name: string | null;
   custom_area_text: string | null;
   preferred_time: string;
+  preferred_worker_gender: PreferredWorkerGender;
   is_emergency: boolean;
   final_price: number | null;
   scheduled_at_note: string | null;
@@ -310,13 +369,19 @@ export interface WorkerNotification {
 export interface WorkerDashboardData {
   worker: {
     id: string;
+    auth_user_id?: string | null;
+    has_auth_account?: boolean;
+    phone?: string;
     full_name: string;
+    gender?: WorkerGender;
     trade_ids: string[];
     trades_custom: string[];
     experience_years: number;
     governorate_id: string;
     district_id: string | null;
     custom_area_text: string | null;
+    avatar_path: string | null;
+    bio: string | null;
     work_photo_paths: string[];
     status: WorkerStatusV2;
     is_available_today: boolean;
@@ -330,6 +395,16 @@ export interface WorkerDashboardData {
   notifications: WorkerNotification[];
 }
 
+export interface AdminUpdateWorkerProfileInput {
+  is_available_today?: boolean;
+  trade_ids?: string[];
+  trades_custom?: string[];
+  avatar_path?: string | null;
+  bio?: string | null;
+  work_photo_paths?: string[];
+  profile_update_needs_review?: boolean;
+}
+
 export interface AdminOrderUpdateInput {
   status?: OrderStatusV2;
   assigned_worker_id?: string | null;
@@ -338,6 +413,7 @@ export interface AdminOrderUpdateInput {
   final_price?: number | null;
   scheduled_at_note?: string | null;
   payment_verified?: boolean;
+  worker_marked_done_at?: string | null;
   cancellation_fee?: number | null;
   refund_amount?: number | null;
   cancellation_note?: string | null;
@@ -358,9 +434,25 @@ export type AdminManageUserAction =
       action: 'create_account';
       role: Extract<UserRole, 'agent' | 'worker'>;
       full_name: string;
-      phone: string;
+      phone?: string;
+      username?: string;
+      gender?: WorkerGender;
       email?: string;
+      password?: string;
       worker_id?: string;
+    }
+  | {
+      action: 'update_agent';
+      user_id: string;
+      full_name: string;
+      phone?: string | null;
+      username?: string | null;
+      gender?: WorkerGender;
+    }
+  | {
+      action: 'set_password';
+      user_id: string;
+      new_password: string;
     }
   | {
       action: 'reset_random_password';
@@ -376,6 +468,8 @@ export interface AdminManageUserResult {
   ok: boolean;
   user_id?: string;
   email?: string;
+  username?: string | null;
+  phone?: string;
   temp_password?: string;
   is_active?: boolean;
   message?: string;
@@ -400,7 +494,7 @@ export interface DataAdapter {
   // Catalogs & Settings
   getGovernorates(includeInactive?: boolean): Promise<Governorate[]>;
   getDistricts(governorateId?: string, includeInactive?: boolean): Promise<District[]>;
-  getTradeCategories(): Promise<TradeCategory[]>;
+  getTradeCategories(includeInactive?: boolean): Promise<TradeCategory[]>;
   getTrades(categoryId?: string, includeInactive?: boolean): Promise<Trade[]>;
   getSettings(): Promise<AppSettings>;
   updateSettings(patch: UpdateAppSettingsInput): Promise<AppSettings>;
@@ -434,10 +528,16 @@ export interface DataAdapter {
   }): Promise<boolean>;
 
   // Workers (Public / Agent / Worker / Admin)
-  registerWorker(input: RegisterWorkerV2Input): Promise<{ id: string; status: WorkerStatusV2 }>;
-  getAgentWorkersSummary(): Promise<AgentWorkerSummary[]>;
+  registerWorker(
+    input: RegisterWorkerV2Input
+  ): Promise<{ id: string; status: WorkerStatusV2; autoSignedIn?: boolean }>;
+  getAgentRegisteredWorkers(): Promise<AgentRegisteredWorkersPayload>;
+  agentResubmitWorkerDocs(
+    input: AgentResubmitDocsInput
+  ): Promise<AgentResubmitDocsResult>;
   getWorkerDashboardData(): Promise<WorkerDashboardData | null>;
   updateWorkerOwnProfile(patch: WorkerSelfUpdateInput): Promise<boolean>;
+  uploadWorkerAvatar(file: File | Blob | string): Promise<string>;
   uploadWorkerWorkPhoto(file: File | Blob | string): Promise<string>;
   workerMarkOrderDone(orderId: string): Promise<boolean>;
   markNotificationRead(notificationId: string): Promise<void>;
@@ -449,6 +549,15 @@ export interface DataAdapter {
   // Admin Operations
   listAllWorkers(): Promise<WorkerRecord[]>;
   adminUpdateWorker(workerId: string, patch: AdminWorkerUpdateInput): Promise<WorkerRecord>;
+  adminGetWorkerDashboardPreview(workerId: string): Promise<WorkerDashboardData | null>;
+  adminUpdateWorkerProfile(
+    workerId: string,
+    patch: AdminUpdateWorkerProfileInput
+  ): Promise<boolean>;
+  changeOwnPasswordWithCurrent(
+    currentPassword: string,
+    newPassword: string
+  ): Promise<void>;
   listAllOrders(): Promise<OrderRecord[]>;
   adminUpdateOrder(orderId: string, patch: AdminOrderUpdateInput): Promise<OrderRecord>;
   listProfiles(): Promise<Profile[]>;
@@ -484,12 +593,16 @@ export interface DataAdapter {
   upsertTradeCategory(input: {
     id?: string;
     name: string;
+    icon_name?: string;
+    is_active?: boolean;
     sort_order: number;
   }): Promise<TradeCategory>;
+  deleteTradeCategory(categoryId: string): Promise<void>;
   upsertTrade(input: {
     id?: string;
     category_id: string;
     name: string;
+    search_keywords?: string[];
     is_featured: boolean;
     is_active: boolean;
     sort_order: number;

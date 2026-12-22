@@ -49,6 +49,7 @@ export function isPreviewAppMode(search?: string): boolean {
  * True inside the native Android APK OR when ?preview_app=1 preview mode is active.
  */
 export function isAppLikeRoleMode(search?: string): boolean {
+  if (hasPreviewParamInUrl(search) === '0') return false;
   return isNativeAppPlatform() || isPreviewAppMode(search);
 }
 
@@ -63,6 +64,45 @@ export function shouldShowRoleGate(
   if (hasPreviewParamInUrl(search) === '1') return true;
   if (!isAppLikeRoleMode(search)) return false;
   return selectedRole === null;
+}
+
+/**
+ * Returns true when reopening the app (APK or ?preview_app=1 session) on `/`
+ * while the user's saved role is 'worker', so we immediately redirect into WorkerShell
+ * instead of flashing the customer homepage.
+ */
+export function shouldRedirectWorkerFromHome(
+  pathname: string,
+  search: string,
+  selectedRole: SelectedRole | null
+): boolean {
+  if (pathname !== '/') return false;
+  if (hasPreviewParamInUrl(search) === '1') return false;
+  if (!isAppLikeRoleMode(search)) return false;
+  return selectedRole === 'worker';
+}
+
+export function isWorkerRoute(pathname: string): boolean {
+  return (
+    pathname === '/register-worker' ||
+    pathname.startsWith('/register-worker/') ||
+    pathname === '/worker' ||
+    pathname.startsWith('/worker/')
+  );
+}
+
+/**
+ * مسارات بوابة المناديب الميدانيين — معزولة تماماً عن واجهة العميل وعن قسم الحرفيين وعن RoleGate.
+ */
+export function isAgentRoute(pathname: string): boolean {
+  return pathname === '/agent' || pathname.startsWith('/agent/');
+}
+
+/**
+ * مسارات لوحة الإدارة — معزولة تماماً عن واجهة العميل وعن قسم الحرفيين وعن المناديب وعن RoleGate.
+ */
+export function isAdminRoute(pathname: string): boolean {
+  return pathname === '/admin' || pathname.startsWith('/admin/');
 }
 
 export function getSelectedRole(): SelectedRole | null {

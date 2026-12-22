@@ -1,33 +1,44 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
-  Check,
   IdCard,
   Loader2,
   Lock,
   MapPin,
   Plus,
   ShieldAlert,
+  Sparkles,
   Trash2,
   User,
   Wrench,
 } from 'lucide-react';
+import { DefaultAvatar } from './DefaultAvatar';
+import { TradeAccordionPicker } from './TradeAccordionPicker';
 import { dataAdapter } from '../services/dataService';
 import type {
   District,
   Governorate,
   Trade,
   TradeCategory,
+  WorkerGender,
   WorkerIdDocType,
 } from '../types';
 import { canonicalYemeniPhone, isValidCanonicalYemeniPhone } from '../utils/authIdentity';
 import { compressImageToBase64 } from '../utils/image';
 
+const MAX_WORK_PHOTOS = 6;
+const MAX_BIO_LENGTH = 250;
+
 interface WorkerRegistrationFormProps {
   mode: 'self' | 'agent';
   agentId?: string;
   agentName?: string;
-  onSuccess: (result: { id: string; fullName: string; phone: string }) => void;
+  onSuccess: (result: {
+    id: string;
+    fullName: string;
+    phone: string;
+    autoSignedIn?: boolean;
+  }) => void;
 }
 
 export function WorkerRegistrationForm({
@@ -44,6 +55,7 @@ export function WorkerRegistrationForm({
 
   // Core fields
   const [fullName, setFullName] = useState('');
+  const [gender, setGender] = useState<WorkerGender | ''>('');
   const [selectedTradeIds, setSelectedTradeIds] = useState<string[]>([]);
   const [customTrade, setCustomTrade] = useState('');
   const [experienceYears, setExperienceYears] = useState('0');
@@ -63,11 +75,16 @@ export function WorkerRegistrationForm({
   const [idFrontUrl, setIdFrontUrl] = useState<string | null>(null);
   const [idBackUrl, setIdBackUrl] = useState<string | null>(null);
 
-  // Portfolio (up to 3)
+  // Optional professional profile (avatar & bio — shown for self registration)
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [bio, setBio] = useState('');
+
+  // Portfolio (up to 6)
   const [workPhotos, setWorkPhotos] = useState<string[]>([]);
 
   // Password
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   // Upload/submit states
   const [compressingTarget, setCompressingTarget] = useState<string | null>(null);
@@ -76,6 +93,7 @@ export function WorkerRegistrationForm({
 
   const frontRef = useRef<HTMLInputElement | null>(null);
   const backRef = useRef<HTMLInputElement | null>(null);
+  const avatarRef = useRef<HTMLInputElement | null>(null);
   const workRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -133,22 +151,28 @@ export function WorkerRegistrationForm({
 
   const handleCompressAndSet = async (
     file: File | undefined,
-    target: 'front' | 'back' | 'work'
+    target: 'front' | 'back' | 'avatar' | 'work'
   ) => {
     if (!file) return;
     setErrorMsg('');
     setCompressingTarget(target);
     try {
-      const dataUrl = await compressImageToBase64(file, 1024, 0.78);
+      const dataUrl = await compressImageToBase64(
+        file,
+        target === 'avatar' ? 600 : 1024,
+        0.78
+      );
       if (target === 'front') setIdFrontUrl(dataUrl);
       else if (target === 'back') setIdBackUrl(dataUrl);
-      else setWorkPhotos((prev) => [...prev, dataUrl].slice(0, 3));
+      else if (target === 'avatar') setAvatarUrl(dataUrl);
+      else setWorkPhotos((prev) => [...prev, dataUrl].slice(0, MAX_WORK_PHOTOS));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذّر معالجة الصورة.');
     } finally {
       setCompressingTarget(null);
       if (target === 'front' && frontRef.current) frontRef.current.value = '';
       if (target === 'back' && backRef.current) backRef.current.value = '';
+      if (target === 'avatar' && avatarRef.current) avatarRef.current.value = '';
       if (target === 'work' && workRef.current) workRef.current.value = '';
     }
   };
@@ -161,6 +185,7 @@ export function WorkerRegistrationForm({
 
   const resetForm = () => {
     setFullName('');
+    setGender('');
     setSelectedTradeIds([]);
     setCustomTrade('');
     setExperienceYears('0');
@@ -174,8 +199,11 @@ export function WorkerRegistrationForm({
     setDocType('national_id');
     setIdFrontUrl(null);
     setIdBackUrl(null);
+    setAvatarUrl(null);
+    setBio('');
     setWorkPhotos([]);
     setPassword('');
+    setConfirmPassword('');
     setErrorMsg('');
   };
 
@@ -185,6 +213,10 @@ export function WorkerRegistrationForm({
 
     if (fullName.trim().length < 3) {
       setErrorMsg('يرجى إدخال الاسم الكامل لمقدّم الخدمة.');
+      return;
+    }
+    if (gender !== 'male' && gender !== 'female') {
+      setErrorMsg('يرجى اختيار الجنس (ذكر أو أنثى).');
       return;
     }
     if (selectedTradeIds.length === 0 && !customTrade.trim()) {
@@ -237,8 +269,8 @@ export function WorkerRegistrationForm({
       setErrorMsg('يرجى إنشاء كلمة سر مكونة من 6 خانات على الأقل.');
       return;
     }
-    if (mode === 'agent' && password.trim().length > 0 && password.trim().length < 6) {
-      setErrorMsg('كلمة السر الاختيارية يجب أن تكون 6 خانات على الأقل أو اتركها فارغة.');
+    if (mode === 'self' && password !== confirmPassword) {
+      setErrorMsg('كلمتا السر غير متطابقتين — يرجى التأكد من إعادة كتابتها بشكل صحيح.');
       return;
     }
 
@@ -247,6 +279,7 @@ export function WorkerRegistrationForm({
       const normalizedPhone = canonicalYemeniPhone(phone);
       const result = await dataAdapter.registerWorker({
         full_name: fullName.trim(),
+        gender,
         trade_ids: selectedTradeIds,
         trades_custom: customTrade.trim() ? [customTrade.trim()] : [],
         experience_years: Number.parseInt(experienceYears, 10) || 0,
@@ -260,8 +293,11 @@ export function WorkerRegistrationForm({
         id_doc_type: docType,
         id_front_file: idFrontUrl,
         id_back_file: docType === 'national_id' ? idBackUrl : null,
-        work_photo_files: workPhotos,
-        password: password.trim() || undefined,
+        avatar_file: mode === 'self' ? avatarUrl : null,
+        bio: mode === 'self' ? bio.trim().slice(0, MAX_BIO_LENGTH) || null : null,
+        work_photo_files: workPhotos.slice(0, MAX_WORK_PHOTOS),
+        // قاعدة صارمة: المندوب لا يُنشئ ولا يُعيّن أي كلمة سر لمقدّم الخدمة نهائياً.
+        password: mode === 'self' ? password.trim() || undefined : undefined,
         registered_by_agent_id: mode === 'agent' ? agentId ?? null : null,
         registered_by_agent_name: mode === 'agent' ? agentName ?? null : null,
       });
@@ -270,7 +306,12 @@ export function WorkerRegistrationForm({
       if (mode === 'agent') {
         resetForm();
       }
-      onSuccess({ id: result.id, fullName: savedName, phone: normalizedPhone });
+      onSuccess({
+        id: result.id,
+        fullName: savedName,
+        phone: normalizedPhone,
+        autoSignedIn: result.autoSignedIn,
+      });
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'حدث خطأ أثناء حفظ بيانات التسجيل.'
@@ -315,6 +356,41 @@ export function WorkerRegistrationForm({
               className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
               required
             />
+          </div>
+
+          <div className="sm:col-span-2">
+            <span className="mb-1.5 block text-xs font-bold text-[var(--text-secondary)]">
+              الجنس (إجباري)
+            </span>
+            <div className="grid grid-cols-2 gap-2.5">
+              {(
+                [
+                  { value: 'male', label: 'ذكر' },
+                  { value: 'female', label: 'أنثى' },
+                ] as const
+              ).map((opt) => {
+                const active = gender === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setGender(opt.value)}
+                    className={`card-3d flex items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-sm font-black transition ${
+                      active
+                        ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
+                        : 'border-[var(--border-soft)] bg-[var(--surface-bg)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]/45'
+                    }`}
+                  >
+                    <User className="h-4 w-4 shrink-0" />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[11px] font-medium leading-5 text-[var(--text-secondary)]">
+              يساعدنا هذا التحديد في توجيه الطلبات المناسبة كالتدريس الخصوصي والتصوير والخدمات المنزلية، مع بقاء البيانات والوثائق خاصة بإدارة عون فقط.
+            </p>
           </div>
 
           <div>
@@ -403,54 +479,18 @@ export function WorkerRegistrationForm({
           </h2>
         </div>
 
-        {loadingCatalogs ? (
-          <div className="h-24 animate-pulse rounded-2xl bg-[var(--surface-bg)]" />
-        ) : (
-          <div className="space-y-3">
-            {categories.map((cat) => (
-              <div key={cat.id}>
-                <p className="mb-1.5 text-[11px] font-black text-[var(--text-secondary)]">
-                  {cat.name}
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {trades
-                    .filter((t) => t.category_id === cat.id)
-                    .map((trade) => {
-                      const selected = selectedTradeIds.includes(trade.id);
-                      return (
-                        <button
-                          key={trade.id}
-                          type="button"
-                          onClick={() => toggleTrade(trade.id)}
-                          className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-[11px] font-bold transition sm:text-xs ${
-                            selected
-                              ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
-                              : 'border-[var(--border-soft)] bg-[var(--surface-bg)] text-[var(--text-primary)] hover:border-[var(--brand-accent)]/50'
-                          }`}
-                        >
-                          {selected && <Check className="h-3 w-3 text-white" />}
-                          <span>{trade.name}</span>
-                        </button>
-                      );
-                    })}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="mt-3.5">
-          <label className="mb-1.5 block text-xs font-bold text-[var(--text-secondary)]">
-            مهنة أخرى يدوياً (اختياري)
-          </label>
-          <input
-            type="text"
-            value={customTrade}
-            onChange={(e) => setCustomTrade(e.target.value)}
-            placeholder="مثال: تركيب ألواح طاقة، صيانة مولدات..."
-            className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
-          />
-        </div>
+        <TradeAccordionPicker
+          mode="multi"
+          categories={categories}
+          trades={trades}
+          loading={loadingCatalogs}
+          selectedTradeIds={selectedTradeIds}
+          customText={customTrade}
+          onToggleTrade={toggleTrade}
+          onCustomTextChange={setCustomTrade}
+          customInputLabel="مهنة أخرى يدوياً (اختياري)"
+          customInputPlaceholder="مثال: تركيب ألواح طاقة، صيانة مولدات، تصوير أعراس..."
+        />
       </section>
 
       {/* 3) الموقع والسكن */}
@@ -681,16 +721,21 @@ export function WorkerRegistrationForm({
           )}
         </div>
 
-        {/* صور أعمال اختيارية (حتى 3) */}
+        {/* صور أعمال اختيارية (حتى 6) */}
         <div className="mt-4 border-t border-[var(--border-soft)] pt-3.5">
-          <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-[var(--text-secondary)]">
-              صور أعمال سابقة (اختياري — حتى 3 صور)
+              صور أعمال سابقة (اختياري — حتى {MAX_WORK_PHOTOS} صور)
             </span>
             <span className="text-[11px] font-bold text-[var(--text-secondary)]">
-              {workPhotos.length}/3
+              {workPhotos.length}/{MAX_WORK_PHOTOS}
             </span>
           </div>
+          {mode === 'self' && (
+            <p className="mb-2 text-[11px] font-medium text-[var(--text-secondary)]">
+              يمكنك إضافتها الآن أو فور الدخول في تبويب «ملفي المهني» — تُحفظ بشكل سرّي لفريق عون فقط.
+            </p>
+          )}
           <input
             ref={workRef}
             type="file"
@@ -715,7 +760,7 @@ export function WorkerRegistrationForm({
                 </button>
               </div>
             ))}
-            {workPhotos.length < 3 && (
+            {workPhotos.length < MAX_WORK_PHOTOS && (
               <button
                 type="button"
                 onClick={() => workRef.current?.click()}
@@ -733,30 +778,150 @@ export function WorkerRegistrationForm({
         </div>
       </section>
 
-      {/* 5) كلمة سر حسابي المهني */}
-      <section className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
-        <div className="mb-2 flex items-center gap-2">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+      {/* قسم اختياري للصورة الشخصية والنبذة عند التسجيل الذاتي فقط */}
+      {mode === 'self' && (
+        <section className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-black text-[var(--text-primary)] sm:text-base">
+                الصورة الشخصية والنبذة المهنية (اختياري)
+              </h2>
+              <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                يمكنك تخطّيهما الآن وتنسيقهما بهدوء داخل «ملفي المهني» فور التسجيل. ملفك يراه فريق عون فقط.
+              </p>
+            </div>
+          </div>
+
+          <input
+            ref={avatarRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => void handleCompressAndSet(e.target.files?.[0], 'avatar')}
+            className="hidden"
+          />
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3">
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt="معاينة الصورة الشخصية"
+                  className="h-16 w-16 shrink-0 rounded-2xl border border-[var(--border-soft)] object-cover"
+                />
+              ) : (
+                <DefaultAvatar
+                  gender={gender === 'female' ? 'female' : 'male'}
+                  size="lg"
+                />
+              )}
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => avatarRef.current?.click()}
+                    disabled={compressingTarget === 'avatar'}
+                    className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3 py-1.5 text-[11px] font-extrabold text-[var(--text-primary)] transition hover:border-[var(--brand-primary)]/45"
+                  >
+                    {compressingTarget === 'avatar' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Camera className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+                    )}
+                    <span>{avatarUrl ? 'تغيير الصورة' : 'رفع صورة (اختياري)'}</span>
+                  </button>
+                  {avatarUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setAvatarUrl(null)}
+                      className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-400"
+                    >
+                      إزالة والعودة للافتراضية
+                    </button>
+                  )}
+                </div>
+                <p className="text-[10px] font-medium text-[var(--text-secondary)]">
+                  عند عدم الرفع تظهر تلقائياً صورة افتراضية محترمة بدون ملامح وجه.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-3">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-[var(--text-secondary)]">
+                نبذة مهنية قصيرة (اختياري)
+              </label>
+              <span className="text-[10px] font-bold text-[var(--text-secondary)]">
+                {bio.length}/{MAX_BIO_LENGTH}
+              </span>
+            </div>
+            <textarea
+              rows={2}
+              maxLength={MAX_BIO_LENGTH}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="مثال: فني سباكة بخبرة 7 سنوات، أتقن تمديد الشبكات وكشف التسربات وأعمال الطوارئ..."
+              className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] sm:text-sm"
+            />
+          </div>
+        </section>
+      )}
+
+      {/* 5) كلمة سر حسابي المهني (للتسجيل الذاتي فقط — ممنوع تماماً في وضع المندوب) */}
+      {mode === 'self' ? (
+        <section className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+          <div className="mb-2 flex items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+              <Lock className="h-4 w-4" />
+            </span>
+            <h2 className="text-sm font-black text-[var(--text-primary)] sm:text-base">
+              5. كلمة سر الدخول لحسابي المهني وتأكيدها (إجباري)
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[var(--text-secondary)]">
+                كلمة السر (إجباري)
+              </label>
+              <input
+                type="password"
+                dir="ltr"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="6 خانات أو أكثر"
+                className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-left text-sm font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[var(--text-secondary)]">
+                تأكيد كلمة السر (إجباري)
+              </label>
+              <input
+                type="password"
+                dir="ltr"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="أعد كتابة كلمة السر"
+                className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-left text-sm font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
+                required
+              />
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section className="flex items-start gap-2.5 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 text-xs font-bold leading-6 text-[var(--text-secondary)] shadow-[var(--shadow-card)] sm:p-5">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
             <Lock className="h-4 w-4" />
           </span>
-          <h2 className="text-sm font-black text-[var(--text-primary)] sm:text-base">
-            {mode === 'self'
-              ? '5. كلمة سر الدخول لحسابي المهني (إجباري)'
-              : '5. كلمة سر لمقدّم الخدمة (اختياري عبر المندوب)'}
-          </h2>
-        </div>
-        <input
-          type="password"
-          dir="ltr"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder={
-            mode === 'self' ? '6 خانات أو أكثر' : 'اختياري — يمكن للإدارة تعيينها لاحقاً'
-          }
-          className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-left text-sm font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
-          required={mode === 'self'}
-        />
-      </section>
+          <p className="text-[var(--text-primary)]">
+            سيُراجَع الطلب من إدارة عون، وتفعيل أو إعادة تعيين كلمة سر حساب مقدّم الخدمة يتم من قِبل الإدارة فقط.
+          </p>
+        </section>
+      )}
 
       {/* تنبيه واضح قبل الإرسال */}
       <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft)] p-3.5 text-xs font-bold leading-6 text-[var(--text-primary)]">

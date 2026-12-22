@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AdminShell } from './components/AdminShell';
+import { AgentShell } from './components/AgentShell';
 import { BottomNav } from './components/BottomNav';
 import { DemoPreviewBanner } from './components/DemoPreviewBanner';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { OfflineBanner } from './components/OfflineBanner';
 import { RoleGate } from './components/RoleGate';
+import { WorkerShell } from './components/WorkerShell';
 import { ThemeProvider } from './context/ThemeContext';
+import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminPage } from './pages/AdminPage';
+import { AgentLoginPage } from './pages/AgentLoginPage';
 import { AgentPage } from './pages/AgentPage';
 import { HomePage } from './pages/HomePage';
 import { MyOrdersPage } from './pages/MyOrdersPage';
@@ -16,8 +21,13 @@ import { RegisterWorkerPage } from './pages/RegisterWorkerPage';
 import { ServicesPage } from './pages/ServicesPage';
 import { WorkerDashboardPage } from './pages/WorkerDashboardPage';
 import { WorkerLoginPage } from './pages/WorkerLoginPage';
+import { dataAdapter } from './services/dataService';
 import {
   getSelectedRole,
+  isAdminRoute,
+  isAgentRoute,
+  isWorkerRoute,
+  shouldRedirectWorkerFromHome,
   shouldShowRoleGate,
   syncPreviewAppMode,
   type SelectedRole,
@@ -29,6 +39,37 @@ function ScrollToTop() {
     window.scrollTo(0, 0);
   }, [pathname]);
   return null;
+}
+
+function WorkerHomeRedirect() {
+  const [target, setTarget] = useState<'/worker' | '/worker/login' | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    dataAdapter
+      .getSession()
+      .then((session) => {
+        if (!active) return;
+        const isWorker = Boolean(session && session.profile.role === 'worker');
+        setTarget(isWorker ? '/worker' : '/worker/login');
+      })
+      .catch(() => {
+        if (active) setTarget('/worker/login');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!target) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--surface-bg)] px-4">
+        <div className="h-12 w-12 animate-pulse rounded-2xl bg-[var(--brand-primary-soft)]" />
+      </div>
+    );
+  }
+
+  return <Navigate to={target} replace />;
 }
 
 function AppShell() {
@@ -47,6 +88,48 @@ function AppShell() {
     syncPreviewAppMode(location.search);
   }, [location.search]);
 
+  // 1) جميع مسارات مقدّم الخدمة معزولة بالكامل داخل WorkerShell
+  if (isWorkerRoute(location.pathname)) {
+    return (
+      <WorkerShell>
+        <Routes>
+          <Route path="/register-worker" element={<RegisterWorkerPage />} />
+          <Route path="/register-worker/*" element={<Navigate to="/register-worker" replace />} />
+          <Route path="/worker/login" element={<WorkerLoginPage />} />
+          <Route path="/worker" element={<WorkerDashboardPage />} />
+          <Route path="/worker/*" element={<Navigate to="/worker" replace />} />
+        </Routes>
+      </WorkerShell>
+    );
+  }
+
+  // 1.5) جميع مسارات المناديب الميدانيين معزولة بالكامل داخل AgentShell
+  if (isAgentRoute(location.pathname)) {
+    return (
+      <AgentShell>
+        <Routes>
+          <Route path="/agent/login" element={<AgentLoginPage />} />
+          <Route path="/agent" element={<AgentPage />} />
+          <Route path="/agent/*" element={<Navigate to="/agent" replace />} />
+        </Routes>
+      </AgentShell>
+    );
+  }
+
+  // 1.75) جميع مسارات لوحة الإدارة معزولة بالكامل داخل AdminShell
+  if (isAdminRoute(location.pathname)) {
+    return (
+      <AdminShell>
+        <Routes>
+          <Route path="/admin/login" element={<AdminLoginPage />} />
+          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin/*" element={<Navigate to="/admin?tab=dashboard" replace />} />
+        </Routes>
+      </AdminShell>
+    );
+  }
+
+  // 2) شاشة اختيار الدور (APK فقط أو عند وجود ?preview_app=1)
   const showRoleGate = shouldShowRoleGate(
     location.pathname,
     location.search,
@@ -65,6 +148,13 @@ function AppShell() {
     );
   }
 
+  // 3) عند إعادة فتح APK (أو جلسة ?preview_app=1) بدور محفوظ = 'worker':
+  //    توجيه فوري إلى /worker أو /worker/login دون عرض واجهة العميل أبداً.
+  if (shouldRedirectWorkerFromHome(location.pathname, location.search, selectedRole)) {
+    return <WorkerHomeRedirect />;
+  }
+
+  // 4) واجهة العميل الرئيسية فقط (قسم الحرفيين والمناديب والإدارة جميعها معزولة في أغلفة مستقلة)
   return (
     <div className="flex min-h-screen flex-col bg-[var(--surface-bg)] text-[var(--text-primary)]">
       <OfflineBanner />
@@ -76,11 +166,6 @@ function AppShell() {
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/order" element={<OrderPage />} />
           <Route path="/my-orders" element={<MyOrdersPage />} />
-          <Route path="/worker" element={<WorkerDashboardPage />} />
-          <Route path="/worker/login" element={<WorkerLoginPage />} />
-          <Route path="/register-worker" element={<RegisterWorkerPage />} />
-          <Route path="/agent" element={<AgentPage />} />
-          <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeftRight,
+  ArrowRight,
   KeyRound,
   Loader2,
   Lock,
@@ -11,14 +11,11 @@ import {
   X,
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
+import { useWorkerShell } from '../context/worker-shell-context';
 import { isDemoMode } from '../lib/supabase';
 import { dataAdapter } from '../services/dataService';
 import { canonicalYemeniPhone, isValidCanonicalYemeniPhone } from '../utils/authIdentity';
-import {
-  clearSelectedRole,
-  getRoleGateReturnPath,
-  isAppLikeRoleMode,
-} from '../utils/rolePreference';
+import { setSelectedRole } from '../utils/rolePreference';
 
 const SUPPORT_WA_NUMBER = '967774347612';
 
@@ -30,6 +27,7 @@ function buildForgotPasswordUrl(rawPhone: string): string {
 
 export function WorkerLoginPage() {
   const navigate = useNavigate();
+  const { switchToCustomerUI } = useWorkerShell();
 
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -62,6 +60,7 @@ export function WorkerLoginPage() {
         setErrorMsg('هذا الحساب غير مخصص لبوابة مقدّمي الخدمة.');
         return;
       }
+      setSelectedRole('worker');
       navigate('/worker', { replace: true });
     } catch (err) {
       setErrorMsg(
@@ -76,6 +75,7 @@ export function WorkerLoginPage() {
     if (!isDemoMode || !dataAdapter.signInDemoRole) return;
     setErrorMsg('');
     await dataAdapter.signInDemoRole('worker');
+    setSelectedRole('worker');
     navigate('/worker', { replace: true });
   };
 
@@ -216,19 +216,14 @@ export function WorkerLoginPage() {
             <span>جديد؟ انضم كمقدّم خدمة</span>
           </Link>
 
-          {isAppLikeRoleMode() && (
-            <button
-              type="button"
-              onClick={() => {
-                clearSelectedRole();
-                navigate(getRoleGateReturnPath(), { replace: true });
-              }}
-              className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-soft)] bg-transparent px-4 py-2 text-xs font-bold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5" />
-              <span>تبديل الدور</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={switchToCustomerUI}
+            className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-soft)] bg-transparent px-4 py-2.5 text-xs font-bold text-[var(--text-secondary)] transition hover:border-[var(--brand-primary)]/40 hover:text-[var(--text-primary)]"
+          >
+            <ArrowRight className="h-3.5 w-3.5" />
+            <span>التبديل إلى واجهة العميل — طلب خدمة</span>
+          </button>
         </div>
       </div>
 

@@ -3,7 +3,12 @@ import type {
   AdminManageUserAction,
   AdminManageUserResult,
   AdminOrderUpdateInput,
+  AdminUpdateWorkerProfileInput,
   AdminWorkerUpdateInput,
+  AgentPortalStats,
+  AgentRegisteredWorkersPayload,
+  AgentResubmitDocsInput,
+  AgentResubmitDocsResult,
   AgentWorkerSummary,
   AppSettings,
   AuthSession,
@@ -27,7 +32,29 @@ import type {
   WorkerSelfUpdateInput,
   WorkerStatusV2,
 } from '../types';
-import { canonicalYemeniPhone, resolveAuthEmail } from '../utils/authIdentity';
+import {
+  canonicalYemeniPhone,
+  isValidCanonicalYemeniPhone,
+  normalizeUsername,
+  resolveAuthEmail,
+} from '../utils/authIdentity';
+
+const INACTIVE_ACCOUNT_MSG = 'هذا الحساب موقوف حالياً، يرجى التواصل مع إدارة عون.';
+const PROFILE_SELECT_COLS =
+  'id, full_name, phone, username, avatar_path, gender, role, is_active, created_at, updated_at';
+
+function computeEmptyAgentStats(): AgentPortalStats {
+  return {
+    total: 0,
+    today: 0,
+    this_month: 0,
+    pending_review: 0,
+    needs_docs: 0,
+    approved: 0,
+    rejected: 0,
+    suspended: 0,
+  };
+}
 
 function randomPathSegment(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -86,22 +113,42 @@ async function buildAuthSession(
   userId: string,
   email: string
 ): Promise<AuthSession | null> {
+  const result = await buildAuthSessionDetailed(userId, email);
+  return result.session;
+}
+
+async function buildAuthSessionDetailed(
+  userId: string,
+  email: string
+): Promise<{ session: AuthSession | null; isInactive: boolean }> {
   const client = requireSupabase();
   const { data: profile, error } = await client
     .from('profiles')
-    .select('id, full_name, phone, role, is_active, created_at')
+    .select(PROFILE_SELECT_COLS)
     .eq('id', userId)
     .maybeSingle();
 
-  if (error || !profile || !profile.is_active) {
-    return null;
+  if (error || !profile) {
+    return { session: null, isInactive: false };
+  }
+  if (!profile.is_active) {
+    return { session: null, isInactive: true };
   }
 
   return {
-    userId,
-    email,
-    profile: profile as Profile,
-    isDemoSession: false,
+    session: {
+      userId,
+      email,
+      profile: {
+        ...profile,
+        phone: profile.phone ?? '',
+        username: profile.username ?? null,
+        avatar_path: profile.avatar_path ?? null,
+        gender: profile.gender === 'female' ? 'female' : 'male',
+      } as Profile,
+      isDemoSession: false,
+    },
+    isInactive: false,
   };
 }
 
@@ -130,23 +177,59 @@ export const supabaseAdapter: DataAdapter = {
     roleHint?: UserRole
   ): Promise<AuthSession> {
     const client = requireSupabase();
-    const email = resolveAuthEmail(identifier, roleHint);
+    const trimmed = identifier.trim();
+    let email = '';
+
+    if (roleHint === 'agent' && !trimmed.includes('@')) {
+      const normalizedUser = normalizeUsername(trimmed);
+      let resolved: string | null = null;
+      try {
+        const { data: rpcEmail } = await client.rpc('resolve_agent_login_email', {
+          p_identifier: normalizedUser,
+        });
+        if (typeof rpcEmail === 'string' && rpcEmail.includes('@')) {
+          resolved = rpcEmail.trim().toLowerCase();
+        }
+      } catch {
+        // Fallback to deterministic phone-based email for legacy agents if RPC unavailable
+      }
+
+      if (resolved) {
+        email = resolved;
+      } else if (isValidCanonicalYemeniPhone(trimmed)) {
+        email = resolveAuthEmail(trimmed, 'agent');
+      } else {
+        // Generic error to avoid leaking account existence
+        throw new Error('بيانات الدخول غير صحيحة أو الحساب غير مفعّل.');
+      }
+    } else {
+      email = resolveAuthEmail(trimmed, roleHint);
+    }
+
     const { data, error } = await client.auth.signInWithPassword({
       email,
       password,
     });
 
     if (error || !data.user) {
+      const errMsg = error?.message?.toLowerCase() ?? '';
+      if (errMsg.includes('banned')) {
+        throw new Error(INACTIVE_ACCOUNT_MSG);
+      }
       throw new Error('بيانات الدخول غير صحيحة أو الحساب غير مفعّل.');
     }
 
-    const session = await buildAuthSession(
+    const { session, isInactive } = await buildAuthSessionDetailed(
       data.user.id,
       data.user.email ?? email
     );
     if (!session) {
       await client.auth.signOut();
-      throw new Error('تم تعطيل هذا الحساب أو لم يتم إعداد صلاحياته بعد.');
+      throw new Error(
+        isInactive
+          ? INACTIVE_ACCOUNT_MSG
+          : 'تم تعطيل هذا الحساب أو لم يتم إعداد صلاحياته بعد.'
+      );
     }
     return session;
   },
@@ -204,28 +287,45 @@ export const supabaseAdapter: DataAdapter = {
     return (data ?? []) as District[];
   },
 
-  async getTradeCategories(): Promise<TradeCategory[]> {
+  async getTradeCategories(includeInactive = false): Promise<TradeCategory[]> {
     const client = requireSupabase();
-    const { data, error } = await client
+    let query = client
       .from('trade_categories')
-      .select('id, name, sort_order')
+      .select('id, name, icon_name, is_active, sort_order')
       .order('sort_order', { ascending: true });
+    if (!includeInactive) query = query.eq('is_active', true);
+
+    const { data, error } = await query;
     if (error) throw new Error(error.message);
-    return (data ?? []) as TradeCategory[];
+    return (data ?? []).map((row) => ({
+      id: row.id,
+      name: row.name,
+      icon_name: row.icon_name || 'briefcase',
+      is_active: row.is_active !== false,
+      sort_order: row.sort_order ?? 0,
+    })) as TradeCategory[];
   },
 
   async getTrades(categoryId?: string, includeInactive = false): Promise<Trade[]> {
     const client = requireSupabase();
     let query = client
       .from('trades')
-      .select('id, category_id, name, is_featured, is_active, sort_order')
+      .select('id, category_id, name, search_keywords, is_featured, is_active, sort_order')
       .order('sort_order', { ascending: true });
     if (categoryId) query = query.eq('category_id', categoryId);
     if (!includeInactive) query = query.eq('is_active', true);
 
     const { data, error } = await query;
     if (error) throw new Error(error.message);
-    return (data ?? []) as Trade[];
+    return (data ?? []).map((row) => ({
+      id: row.id,
+      category_id: row.category_id,
+      name: row.name,
+      search_keywords: Array.isArray(row.search_keywords) ? row.search_keywords : [],
+      is_featured: Boolean(row.is_featured),
+      is_active: row.is_active !== false,
+      sort_order: row.sort_order ?? 0,
+    })) as Trade[];
   },
 
   async getSettings(): Promise<AppSettings> {
@@ -280,6 +380,7 @@ export const supabaseAdapter: DataAdapter = {
       p_preferred_time: input.preferred_time.trim(),
       p_is_emergency: Boolean(input.is_emergency),
       p_order_photo_path: orderPhotoPath,
+      p_preferred_worker_gender: input.preferred_worker_gender ?? 'any',
     });
 
     if (error) throw new Error(error.message);
@@ -375,13 +476,26 @@ export const supabaseAdapter: DataAdapter = {
   // ---------------- Workers ----------------
   async registerWorker(
     input: RegisterWorkerV2Input
-  ): Promise<{ id: string; status: WorkerStatusV2 }> {
+  ): Promise<{ id: string; status: WorkerStatusV2; autoSignedIn?: boolean }> {
     const client = requireSupabase();
     const normalizedPhone = canonicalYemeniPhone(input.phone);
 
+    const isAgentRegistration = Boolean(input.registered_by_agent_id);
+    let agentFolderPrefix: string | null = null;
+    if (isAgentRegistration) {
+      const { data: agentAuthData } = await client.auth.getUser();
+      const agentUid = agentAuthData.user?.id ?? input.registered_by_agent_id ?? '';
+      if (!agentUid) {
+        throw new Error('يرجى تسجيل الدخول كمندوب نشط قبل إضافة مقدّم خدمة.');
+      }
+      agentFolderPrefix = `agent-uploads/${agentUid}`;
+    }
+
     // Optional self-signup account creation when password is supplied (no SMS/OTP).
+    // Agents NEVER create or set passwords for workers.
     let authUserId: string | null = null;
-    if (input.password && input.password.trim().length >= 6 && !input.registered_by_agent_id) {
+    let autoSignedIn = false;
+    if (input.password && input.password.trim().length >= 6 && !isAgentRegistration) {
       const email = resolveAuthEmail(normalizedPhone, 'worker');
       const { data: signUpData, error: signUpErr } = await client.auth.signUp({
         email,
@@ -397,65 +511,141 @@ export const supabaseAdapter: DataAdapter = {
         throw new Error(`تعذّر إنشاء حساب الدخول: ${signUpErr.message}`);
       }
       authUserId = signUpData.user?.id ?? null;
+      autoSignedIn = Boolean(signUpData.session);
+      if (!autoSignedIn && authUserId) {
+        try {
+          const { data: signInData } = await client.auth.signInWithPassword({
+            email,
+            password: input.password.trim(),
+          });
+          autoSignedIn = Boolean(signInData.session);
+        } catch {
+          autoSignedIn = false;
+        }
+      }
     }
+
+    const frontFolder = agentFolderPrefix ? `${agentFolderPrefix}/id-front` : 'id-front';
+    const backFolder = agentFolderPrefix ? `${agentFolderPrefix}/id-back` : 'id-back';
+    const workFolder = agentFolderPrefix ? `${agentFolderPrefix}/work-photos` : 'work-photos';
 
     const idFrontPath = await uploadToPrivateBucket(
       'worker-docs',
-      'id-front',
+      frontFolder,
       input.id_front_file
     );
     const idBackPath = await uploadToPrivateBucket(
       'worker-docs',
-      'id-back',
+      backFolder,
       input.id_back_file
     );
+    const avatarPath = isAgentRegistration
+      ? null
+      : await uploadToPrivateBucket('worker-docs', 'avatars', input.avatar_file);
 
     const workPhotoPaths: string[] = [];
-    for (const item of input.work_photo_files ?? []) {
-      const path = await uploadToPrivateBucket('worker-docs', 'work-photos', item);
+    for (const item of (input.work_photo_files ?? []).slice(0, 6)) {
+      const path = await uploadToPrivateBucket('worker-docs', workFolder, item);
       if (path) workPhotoPaths.push(path);
+    }
+
+    const clientWorkerId = randomPathSegment();
+    const insertPayload = {
+      ...(isAgentRegistration ? { id: clientWorkerId } : {}),
+      auth_user_id: authUserId,
+      full_name: input.full_name.trim(),
+      gender: input.gender,
+      trade_ids: input.trade_ids,
+      trades_custom: (input.trades_custom ?? []).map((t) => t.trim()).filter(Boolean),
+      experience_years: Math.max(0, Math.round(input.experience_years || 0)),
+      phone: normalizedPhone,
+      alt_phones: (input.alt_phones ?? [])
+        .map(canonicalYemeniPhone)
+        .filter(Boolean),
+      governorate_id: input.governorate_id,
+      district_id: input.district_id ?? null,
+      custom_area_text: input.custom_area_text?.trim() || null,
+      exact_address_landmarks: input.exact_address_landmarks.trim(),
+      home_origin: input.home_origin.trim(),
+      id_doc_type: input.id_doc_type,
+      id_front_path: idFrontPath ?? '',
+      id_back_path: idBackPath,
+      avatar_path: avatarPath,
+      bio: isAgentRegistration ? null : input.bio?.trim().slice(0, 250) || null,
+      work_photo_paths: workPhotoPaths,
+      status: 'pending_review',
+      registered_by_agent_id: input.registered_by_agent_id ?? null,
+      registered_by_agent_name: input.registered_by_agent_name ?? null,
+    };
+
+    // في وضع المندوب: لا ننفّذ SELECT بعد INSERT لأن المندوب ممنوع من قراءة جدول workers مباشرة.
+    if (isAgentRegistration) {
+      const { error } = await client.from('workers').insert(insertPayload);
+      if (error) throw new Error(error.message);
+      return { id: clientWorkerId, status: 'pending_review', autoSignedIn: false };
     }
 
     const { data, error } = await client
       .from('workers')
-      .insert({
-        auth_user_id: authUserId,
-        full_name: input.full_name.trim(),
-        trade_ids: input.trade_ids,
-        trades_custom: (input.trades_custom ?? []).map((t) => t.trim()).filter(Boolean),
-        experience_years: Math.max(0, Math.round(input.experience_years || 0)),
-        phone: normalizedPhone,
-        alt_phones: (input.alt_phones ?? [])
-          .map(canonicalYemeniPhone)
-          .filter(Boolean),
-        governorate_id: input.governorate_id,
-        district_id: input.district_id ?? null,
-        custom_area_text: input.custom_area_text?.trim() || null,
-        exact_address_landmarks: input.exact_address_landmarks.trim(),
-        home_origin: input.home_origin.trim(),
-        id_doc_type: input.id_doc_type,
-        id_front_path: idFrontPath ?? '',
-        id_back_path: idBackPath,
-        work_photo_paths: workPhotoPaths,
-        status: 'pending_review',
-        registered_by_agent_id: input.registered_by_agent_id ?? null,
-        registered_by_agent_name: input.registered_by_agent_name ?? null,
-      })
+      .insert(insertPayload)
       .select('id, status')
       .single();
 
     if (error) throw new Error(error.message);
-    return data as { id: string; status: WorkerStatusV2 };
+    return { ...(data as { id: string; status: WorkerStatusV2 }), autoSignedIn };
   },
 
-  async getAgentWorkersSummary(): Promise<AgentWorkerSummary[]> {
+  async getAgentRegisteredWorkers(): Promise<AgentRegisteredWorkersPayload> {
     const client = requireSupabase();
-    const { data, error } = await client
-      .from('agent_workers_summary')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const { data, error } = await client.rpc('get_agent_registered_workers');
     if (error) throw new Error(error.message);
-    return (data ?? []) as AgentWorkerSummary[];
+    const payload = data as Partial<AgentRegisteredWorkersPayload> | null;
+    const workers = Array.isArray(payload?.workers)
+      ? (payload.workers as AgentWorkerSummary[])
+      : [];
+    const stats: AgentPortalStats = {
+      ...computeEmptyAgentStats(),
+      ...(payload?.stats ?? {}),
+    };
+    return { workers, stats };
+  },
+
+  async agentResubmitWorkerDocs(
+    input: AgentResubmitDocsInput
+  ): Promise<AgentResubmitDocsResult> {
+    const client = requireSupabase();
+    const { data: userData, error: userErr } = await client.auth.getUser();
+    if (userErr || !userData.user) {
+      throw new Error('يرجى تسجيل الدخول كمندوب نشط أولاً.');
+    }
+
+    const prefix = `agent-uploads/${userData.user.id}/resubmit`;
+    const newFrontPath = input.id_front_file
+      ? await uploadToPrivateBucket('worker-docs', `${prefix}/front`, input.id_front_file)
+      : null;
+    const newBackPath =
+      input.id_doc_type === 'national_id' && input.id_back_file
+        ? await uploadToPrivateBucket('worker-docs', `${prefix}/back`, input.id_back_file)
+        : null;
+
+    if (!newFrontPath && !newBackPath) {
+      throw new Error('يرجى رفع صورة واحدة جديدة على الأقل قبل الإرسال.');
+    }
+
+    const { data, error } = await client.rpc('agent_resubmit_worker_docs', {
+      p_worker_id: input.worker_id,
+      p_id_doc_type: input.id_doc_type,
+      p_id_front_path: newFrontPath,
+      p_id_back_path: newBackPath,
+    });
+    if (error) throw new Error(error.message);
+
+    const res = data as Partial<AgentResubmitDocsResult> | null;
+    return {
+      ok: Boolean(res?.ok ?? true),
+      status: (res?.status as WorkerStatusV2) ?? 'pending_review',
+      docs_resubmitted_at: res?.docs_resubmitted_at ?? new Date().toISOString(),
+    };
   },
 
   async getWorkerDashboardData(): Promise<WorkerDashboardData | null> {
@@ -478,8 +668,14 @@ export const supabaseAdapter: DataAdapter = {
     if (patch.trades_custom !== undefined) {
       allowedPatch.trades_custom = patch.trades_custom;
     }
+    if (patch.avatar_path !== undefined) {
+      allowedPatch.avatar_path = patch.avatar_path;
+    }
+    if (patch.bio !== undefined) {
+      allowedPatch.bio = patch.bio ? patch.bio.trim().slice(0, 250) : null;
+    }
     if (patch.work_photo_paths !== undefined) {
-      allowedPatch.work_photo_paths = patch.work_photo_paths;
+      allowedPatch.work_photo_paths = patch.work_photo_paths.slice(0, 6);
     }
     if (patch.fcm_tokens !== undefined) allowedPatch.fcm_tokens = patch.fcm_tokens;
 
@@ -489,6 +685,12 @@ export const supabaseAdapter: DataAdapter = {
       .eq('auth_user_id', userData.user.id);
     if (error) throw new Error(error.message);
     return true;
+  },
+
+  async uploadWorkerAvatar(file: File | Blob | string): Promise<string> {
+    const path = await uploadToPrivateBucket('worker-docs', 'avatars', file);
+    if (!path) throw new Error('تعذّر رفع الصورة الشخصية.');
+    return path;
   },
 
   async uploadWorkerWorkPhoto(file: File | Blob | string): Promise<string> {
@@ -567,6 +769,68 @@ export const supabaseAdapter: DataAdapter = {
     return data as WorkerRecord;
   },
 
+  async adminGetWorkerDashboardPreview(
+    workerId: string
+  ): Promise<WorkerDashboardData | null> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('admin_get_worker_dashboard_preview', {
+      p_worker_id: workerId,
+    });
+    if (error) throw new Error(error.message);
+    return (data as WorkerDashboardData | null) ?? null;
+  },
+
+  async adminUpdateWorkerProfile(
+    workerId: string,
+    patch: AdminUpdateWorkerProfileInput
+  ): Promise<boolean> {
+    const client = requireSupabase();
+    const payload: AdminUpdateWorkerProfileInput = {
+      ...patch,
+      profile_update_needs_review: patch.profile_update_needs_review ?? false,
+    };
+    const { data, error } = await client.rpc('admin_update_worker_profile', {
+      p_worker_id: workerId,
+      p_payload: payload,
+    });
+    if (error) throw new Error(error.message);
+    return Boolean((data as { ok?: boolean } | null)?.ok ?? true);
+  },
+
+  async changeOwnPasswordWithCurrent(
+    currentPassword: string,
+    newPassword: string
+  ): Promise<void> {
+    if (!currentPassword) {
+      throw new Error('يرجى إدخال كلمة المرور الحالية.');
+    }
+    if (!newPassword || newPassword.length < 6 || !newPassword.trim()) {
+      throw new Error('كلمة المرور الجديدة يجب أن تكون 6 خانات على الأقل.');
+    }
+    const client = requireSupabase();
+    const { data: userData, error: userErr } = await client.auth.getUser();
+    const email = userData?.user?.email;
+    if (userErr || !email) {
+      throw new Error('تعذّر التحقق من جلسة الدخول الحالية.');
+    }
+
+    // التحقق من كلمة المرور الحالية (أو المؤقتة) قبل السماح بالتحديث
+    const { error: verifyErr } = await client.auth.signInWithPassword({
+      email,
+      password: currentPassword,
+    });
+    if (verifyErr) {
+      throw new Error('كلمة المرور الحالية غير صحيحة.');
+    }
+
+    const { error: updateErr } = await client.auth.updateUser({
+      password: newPassword,
+    });
+    if (updateErr) {
+      throw new Error(updateErr.message);
+    }
+  },
+
   async listAllOrders(): Promise<OrderRecord[]> {
     const client = requireSupabase();
     const { data, error } = await client
@@ -574,7 +838,19 @@ export const supabaseAdapter: DataAdapter = {
       .select('*')
       .order('created_at', { ascending: false });
     if (error) throw new Error(error.message);
-    return (data ?? []) as OrderRecord[];
+    const toNumOrNull = (val: unknown): number | null => {
+      if (val === null || val === undefined || val === '') return null;
+      const n = Number(val);
+      return Number.isFinite(n) ? n : null;
+    };
+    return (data ?? []).map((row) => ({
+      ...row,
+      worker_wage: toNumOrNull(row.worker_wage),
+      commission_amount: toNumOrNull(row.commission_amount),
+      final_price: toNumOrNull(row.final_price),
+      cancellation_fee: toNumOrNull(row.cancellation_fee),
+      refund_amount: toNumOrNull(row.refund_amount),
+    })) as OrderRecord[];
   },
 
   async adminUpdateOrder(
@@ -596,10 +872,16 @@ export const supabaseAdapter: DataAdapter = {
     const client = requireSupabase();
     const { data, error } = await client
       .from('profiles')
-      .select('id, full_name, phone, role, is_active, created_at')
+      .select(PROFILE_SELECT_COLS)
       .order('created_at', { ascending: false });
     if (error) throw new Error(error.message);
-    return (data ?? []) as Profile[];
+    return (data ?? []).map((row) => ({
+      ...row,
+      phone: row.phone ?? '',
+      username: row.username ?? null,
+      avatar_path: row.avatar_path ?? null,
+      gender: row.gender === 'female' ? 'female' : 'male',
+    })) as Profile[];
   },
 
   async adminManageUser(
@@ -730,13 +1012,21 @@ export const supabaseAdapter: DataAdapter = {
   async upsertTradeCategory(input: {
     id?: string;
     name: string;
+    icon_name?: string;
+    is_active?: boolean;
     sort_order: number;
   }): Promise<TradeCategory> {
     const client = requireSupabase();
+    const payload = {
+      name: input.name.trim(),
+      icon_name: input.icon_name?.trim() || 'briefcase',
+      is_active: input.is_active !== false,
+      sort_order: input.sort_order,
+    };
     if (input.id) {
       const { data, error } = await client
         .from('trade_categories')
-        .update({ name: input.name.trim(), sort_order: input.sort_order })
+        .update(payload)
         .eq('id', input.id)
         .select('*')
         .single();
@@ -745,32 +1035,70 @@ export const supabaseAdapter: DataAdapter = {
     }
     const { data, error } = await client
       .from('trade_categories')
-      .insert({ name: input.name.trim(), sort_order: input.sort_order })
+      .insert(payload)
       .select('*')
       .single();
     if (error) throw new Error(error.message);
     return data as TradeCategory;
   },
 
+  async deleteTradeCategory(categoryId: string): Promise<void> {
+    const client = requireSupabase();
+    const { data: catTrades, error: checkError } = await client
+      .from('trades')
+      .select('id, is_active')
+      .eq('category_id', categoryId);
+    if (checkError) throw new Error(checkError.message);
+
+    const activeCount = (catTrades ?? []).filter((t) => t.is_active !== false).length;
+    if (activeCount > 0) {
+      throw new Error(
+        `لا يمكن حذف الفئة لأنها تحتوي على ${activeCount} مهنة نشطة. انقل المهن أو أخفِها أولاً.`
+      );
+    }
+
+    const { error } = await client
+      .from('trade_categories')
+      .delete()
+      .eq('id', categoryId);
+    if (error) {
+      if (error.code === '23503') {
+        throw new Error(
+          'لا يمكن حذف الفئة لوجود طلبات سابقة مرتبطة بإحدى مهنها. يمكنك إخفاؤها بدلاً من حذفها.'
+        );
+      }
+      throw new Error(error.message);
+    }
+  },
+
   async upsertTrade(input: {
     id?: string;
     category_id: string;
     name: string;
+    search_keywords?: string[];
     is_featured: boolean;
     is_active: boolean;
     sort_order: number;
   }): Promise<Trade> {
     const client = requireSupabase();
+    const cleanedKeywords = Array.isArray(input.search_keywords)
+      ? Array.from(new Set(input.search_keywords.map((k) => k.trim()).filter(Boolean)))
+      : undefined;
+
     if (input.id) {
+      const updatePayload: Record<string, unknown> = {
+        category_id: input.category_id,
+        name: input.name.trim(),
+        is_featured: input.is_featured,
+        is_active: input.is_active,
+        sort_order: input.sort_order,
+      };
+      if (cleanedKeywords !== undefined) {
+        updatePayload.search_keywords = cleanedKeywords;
+      }
       const { data, error } = await client
         .from('trades')
-        .update({
-          category_id: input.category_id,
-          name: input.name.trim(),
-          is_featured: input.is_featured,
-          is_active: input.is_active,
-          sort_order: input.sort_order,
-        })
+        .update(updatePayload)
         .eq('id', input.id)
         .select('*')
         .single();
@@ -782,6 +1110,7 @@ export const supabaseAdapter: DataAdapter = {
       .insert({
         category_id: input.category_id,
         name: input.name.trim(),
+        search_keywords: cleanedKeywords ?? [],
         is_featured: input.is_featured,
         is_active: input.is_active,
         sort_order: input.sort_order,

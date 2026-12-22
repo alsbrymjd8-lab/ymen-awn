@@ -15,8 +15,15 @@ import {
   User,
   Wrench,
 } from 'lucide-react';
+import { TradeAccordionPicker } from '../components/TradeAccordionPicker';
 import { dataAdapter } from '../services/dataService';
-import type { District, Governorate, Trade, TradeCategory } from '../types';
+import type {
+  District,
+  Governorate,
+  PreferredWorkerGender,
+  Trade,
+  TradeCategory,
+} from '../types';
 import { canonicalYemeniPhone, isValidCanonicalYemeniPhone } from '../utils/authIdentity';
 import { saveCustomerOrderRef } from '../utils/customerOrdersStorage';
 import { compressImageToBase64 } from '../utils/image';
@@ -56,6 +63,7 @@ export function OrderPage() {
     searchParams.get('emergency') === 'true' || searchParams.get('emergency') === '1';
   const initialCustom =
     searchParams.get('custom') === 'true' || searchParams.get('custom') === '1';
+  const initialCustomLabel = searchParams.get('label') ?? '';
 
   // Catalogs & Settings
   const [categories, setCategories] = useState<TradeCategory[]>([]);
@@ -70,7 +78,9 @@ export function OrderPage() {
   const [selectedTradeId, setSelectedTradeId] = useState<string>(
     initialCustom ? CUSTOM_TRADE_VALUE : initialTradeParam
   );
-  const [customTradeText, setCustomTradeText] = useState('');
+  const [customTradeText, setCustomTradeText] = useState(initialCustom ? initialCustomLabel : '');
+  const [preferredWorkerGender, setPreferredWorkerGender] =
+    useState<PreferredWorkerGender>('any');
   const [isEmergency, setIsEmergency] = useState(initialEmergency);
   const [details, setDetails] = useState('');
   const [extraAnswers, setExtraAnswers] = useState<Record<string, string>>({});
@@ -242,6 +252,7 @@ export function OrderPage() {
         details: details.trim(),
         trade_extra_answers: Object.keys(cleanedExtras).length ? cleanedExtras : null,
         preferred_time: preferredTime,
+        preferred_worker_gender: preferredWorkerGender,
         is_emergency: isEmergency,
         order_photo_file: photoDataUrl,
       });
@@ -308,46 +319,60 @@ export function OrderPage() {
             </h2>
           </div>
 
-          <select
-            aria-label="نوع الخدمة"
-            value={selectedTradeId}
-            onChange={(e) => handleTradeChange(e.target.value)}
-            disabled={loadingCatalogs}
-            className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-sm font-bold text-[var(--text-primary)] outline-none transition focus:border-[var(--brand-accent)]"
-          >
-            <option value="">اختر الخدمة / المهنة...</option>
-            {categories.map((cat) => (
-              <optgroup key={cat.id} label={cat.name}>
-                {trades
-                  .filter((t) => t.category_id === cat.id)
-                  .map((trade) => (
-                    <option key={trade.id} value={trade.id}>
-                      {trade.name}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-            <option value={CUSTOM_TRADE_VALUE}>أخرى / تحديد يدوي</option>
-          </select>
+          <TradeAccordionPicker
+            mode="single"
+            categories={categories}
+            trades={trades}
+            loading={loadingCatalogs}
+            selectedTradeId={selectedTradeId === CUSTOM_TRADE_VALUE ? '' : selectedTradeId}
+            isCustomSelected={selectedTradeId === CUSTOM_TRADE_VALUE}
+            customText={customTradeText}
+            onSelectTrade={(id) => {
+              handleTradeChange(id);
+            }}
+            onSelectCustom={(prefill) => {
+              handleTradeChange(CUSTOM_TRADE_VALUE);
+              if (prefill !== undefined) {
+                setCustomTradeText(prefill);
+              }
+            }}
+            onCustomTextChange={setCustomTradeText}
+            customInputLabel="اكتب نوع الخدمة المطلوبة"
+            customInputPlaceholder="مثال: تركيب رفوف جدارية، تصوير منتج، معلّم خط..."
+          />
 
-          {selectedTradeId === CUSTOM_TRADE_VALUE && (
-            <div className="mt-3">
-              <label
-                htmlFor="custom-trade"
-                className="mb-1.5 block text-xs font-bold text-[var(--text-primary)]"
-              >
-                اكتب نوع الخدمة المطلوبة
-              </label>
-              <input
-                id="custom-trade"
-                type="text"
-                value={customTradeText}
-                onChange={(e) => setCustomTradeText(e.target.value)}
-                placeholder="مثال: تركيب رفوف جدارية أو صيانة باب حديد..."
-                className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)]"
-              />
+          {/* تفضيل جنس مقدّم الخدمة (اختياري) */}
+          <div className="mt-4 border-t border-[var(--border-soft)] pt-3.5">
+            <span className="mb-2 block text-xs font-bold text-[var(--text-secondary)]">
+              تفضيل مقدّم الخدمة (اختياري)
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { value: 'any', label: 'لا يهم' },
+                  { value: 'male', label: 'مقدّم خدمة (ذكر)' },
+                  { value: 'female', label: 'مقدّمة خدمة (أنثى)' },
+                ] as const
+              ).map((opt) => {
+                const active = preferredWorkerGender === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setPreferredWorkerGender(opt.value)}
+                    className={`rounded-xl border px-2 py-2.5 text-[11px] font-extrabold leading-4 transition sm:text-xs ${
+                      active
+                        ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white shadow-xs'
+                        : 'border-[var(--border-soft)] bg-[var(--surface-bg)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)]/45 hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
-          )}
+          </div>
 
           {helperKind === 'general_worker' && (
             <div className="mt-3 flex items-start gap-2 rounded-2xl border border-[var(--brand-accent)]/30 bg-[var(--brand-accent-soft)] px-3.5 py-2.5 text-xs font-bold leading-5 text-[var(--text-primary)]">

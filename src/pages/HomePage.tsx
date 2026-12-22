@@ -13,8 +13,9 @@ import {
 import { FlipCard } from '../components/FlipCard';
 import { HeroSlider } from '../components/HeroSlider';
 import { TiltCard } from '../components/TiltCard';
+import { TradeAccordionPicker } from '../components/TradeAccordionPicker';
 import { dataAdapter } from '../services/dataService';
-import type { Trade } from '../types';
+import type { Trade, TradeCategory } from '../types';
 import { getTradeVisual, HOME_TOP_9_KEYWORDS } from '../utils/tradeIcons';
 
 const TRUST_FEATURES = [
@@ -25,6 +26,7 @@ const TRUST_FEATURES = [
 ] as const;
 
 export function HomePage() {
+  const [categories, setCategories] = useState<TradeCategory[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -32,15 +34,16 @@ export function HomePage() {
 
   useEffect(() => {
     let active = true;
-    dataAdapter
-      .getTrades()
-      .then((data) => {
+    Promise.all([dataAdapter.getTradeCategories(), dataAdapter.getTrades()])
+      .then(([cats, data]) => {
         if (!active) return;
+        setCategories(cats);
         setTrades(data);
         setLoadError(false);
       })
       .catch(() => {
         if (!active) return;
+        setCategories([]);
         setTrades([]);
         setLoadError(true);
       })
@@ -52,35 +55,35 @@ export function HomePage() {
     };
   }, [retryKey]);
 
+  const activeCategoryIds = useMemo(
+    () => new Set(categories.filter((c) => c.is_active !== false).map((c) => c.id)),
+    [categories]
+  );
+
+  const visibleTrades = useMemo(
+    () => trades.filter((t) => t.is_active !== false && activeCategoryIds.has(t.category_id)),
+    [trades, activeCategoryIds]
+  );
+
   const topNineTrades = useMemo(() => {
-    if (trades.length === 0) return [];
-    const picked: Trade[] = [];
-    const usedIds = new Set<string>();
+    if (visibleTrades.length === 0) return [];
+    const featured = visibleTrades.filter((t) => t.is_featured);
+    const pool = featured.length > 0 ? featured : visibleTrades;
 
-    for (const keyword of HOME_TOP_9_KEYWORDS) {
-      const match = trades.find(
-        (t) => !usedIds.has(t.id) && t.name.includes(keyword)
-      );
-      if (match) {
-        picked.push(match);
-        usedIds.add(match.id);
-      }
-    }
+    const getPreferredRank = (name: string): number => {
+      const idx = HOME_TOP_9_KEYWORDS.findIndex((kw) => name.includes(kw));
+      return idx === -1 ? 999 : idx;
+    };
 
-    if (picked.length < 9) {
-      const remaining = trades.filter((t) => !usedIds.has(t.id));
-      const featuredFirst = [
-        ...remaining.filter((t) => t.is_featured),
-        ...remaining.filter((t) => !t.is_featured),
-      ];
-      for (const item of featuredFirst) {
-        if (picked.length >= 9) break;
-        picked.push(item);
-      }
-    }
-
-    return picked.slice(0, 9);
-  }, [trades]);
+    return [...pool]
+      .sort((a, b) => {
+        const ra = getPreferredRank(a.name);
+        const rb = getPreferredRank(b.name);
+        if (ra !== rb) return ra - rb;
+        return a.sort_order - b.sort_order;
+      })
+      .slice(0, 9);
+  }, [visibleTrades]);
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 px-4 pb-8 pt-4 sm:space-y-7 sm:px-6 sm:pt-6">
@@ -253,7 +256,38 @@ export function HomePage() {
         </Link>
       </section>
 
-      {/* 4) بطاقة قابلة للقلب 3D: كيف يضمن عون حقك؟ */}
+      {/* 4) جميع الفئات والمهن (بحث ذكي + فئات مطوية مغلقة افتراضياً) */}
+      <section aria-labelledby="all-categories-heading" className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2
+              id="all-categories-heading"
+              className="text-lg font-black text-[var(--text-primary)] sm:text-xl"
+            >
+              جميع الفئات والمهن
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              ابحث مباشرة أو اضغط على أي فئة لاستعراض خدماتها
+            </p>
+          </div>
+          <Link
+            to="/services"
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-extrabold text-[var(--brand-primary)] transition hover:bg-[var(--brand-primary-soft)]"
+          >
+            <span>صفحة الخدمات</span>
+            <ChevronLeft className="h-4 w-4" />
+          </Link>
+        </div>
+
+        <TradeAccordionPicker
+          mode="browse"
+          categories={categories}
+          trades={visibleTrades}
+          loading={loading}
+        />
+      </section>
+
+      {/* 5) بطاقة قابلة للقلب 3D: كيف يضمن عون حقك؟ */}
       <section aria-label="ضمان عون">
         <FlipCard />
       </section>

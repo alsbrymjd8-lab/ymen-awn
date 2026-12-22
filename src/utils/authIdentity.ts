@@ -16,6 +16,32 @@ const ARABIC_DIGITS: Record<string, string> = {
 export const WORKER_EMAIL_DOMAIN = 'workers.awn-app.ye';
 export const AGENT_EMAIL_DOMAIN = 'agents.awn-app.ye';
 
+const USERNAME_PATTERN = /^[a-z0-9._-]{3,32}$/;
+
+/**
+ * Normalizes an agent username: trimmed, lowercase, whitespace stripped.
+ */
+export function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, '');
+}
+
+/**
+ * Validates username format (3-32 ASCII lowercase letters, digits, dot, underscore, hyphen).
+ */
+export function isValidUsername(raw: string): boolean {
+  return USERNAME_PATTERN.test(normalizeUsername(raw));
+}
+
+/**
+ * Returns true if the input consists purely of phone-like characters (digits, +, spaces, dashes, parens).
+ */
+export function looksLikeYemeniPhone(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes('@')) return false;
+  if (!/^[0-9٠-٩+\s\-()]+$/.test(trimmed)) return false;
+  return isValidCanonicalYemeniPhone(trimmed);
+}
+
 /**
  * Normalizes a Yemeni mobile number to canonical international digits without "+" or spaces.
  * Examples:
@@ -76,7 +102,19 @@ export function workerPhoneToAuthEmail(rawPhone: string): string {
 }
 
 /**
- * Builds the deterministic internal auth email for an agent when logging in by phone.
+ * Builds the deterministic internal auth email for an agent username.
+ * Format: au_<username>@agents.awn-app.ye
+ */
+export function agentUsernameToAuthEmail(rawUsername: string): string {
+  const username = normalizeUsername(rawUsername);
+  if (!isValidUsername(username)) {
+    throw new Error('اسم المستخدم غير صالح (3 إلى 32 حرفاً إنجليزياً صغيراً أو أرقاماً أو _ . - بدون مسافات).');
+  }
+  return `au_${username}@${AGENT_EMAIL_DOMAIN}`;
+}
+
+/**
+ * Builds the deterministic internal auth email for an agent when logging in by phone, username, or email.
  * If the user supplies a normal email address, it is normalized and returned directly.
  */
 export function agentIdentifierToAuthEmail(identifier: string): string {
@@ -84,11 +122,14 @@ export function agentIdentifierToAuthEmail(identifier: string): string {
   if (trimmed.includes('@')) {
     return trimmed;
   }
-  const phone = canonicalYemeniPhone(trimmed);
-  if (!/^9677[01378]\d{7}$/.test(phone)) {
-    throw new Error('أدخل بريداً إلكترونياً صالحاً أو رقم هاتف يمنياً صحيحاً.');
+  if (looksLikeYemeniPhone(trimmed)) {
+    const phone = canonicalYemeniPhone(trimmed);
+    return `a_${phone}@${AGENT_EMAIL_DOMAIN}`;
   }
-  return `a_${phone}@${AGENT_EMAIL_DOMAIN}`;
+  if (isValidUsername(trimmed)) {
+    return agentUsernameToAuthEmail(trimmed);
+  }
+  throw new Error('أدخل رقم هاتف يمنياً صحيحاً أو اسم مستخدم صالحاً (بدون مسافات).');
 }
 
 /**

@@ -1,5 +1,5 @@
 // Supabase Edge Function: admin-manage-users
-// الغرض: إنشاء حسابات المناديب/العمال، إعادة تعيين كلمة سر عشوائية مؤقتة، وتفعيل/تعطيل الحسابات.
+// الغرض: إنشاء حسابات المناديب/العمال، تعديل بيانات المندوب، تعيين/إعادة تعيين كلمة السر، وتفعيل/تعطيل الحسابات.
 // الأمان: تتحقق من JWT المستخدم وأن دوره role = 'admin' قبل استخدام SUPABASE_SERVICE_ROLE_KEY.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -10,14 +10,32 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
+const USERNAME_PATTERN = /^[a-z0-9._-]{3,32}$/;
+
 type RequestBody =
   | {
       action: 'create_account';
       role: 'agent' | 'worker';
       full_name: string;
-      phone: string;
+      phone?: string;
+      username?: string;
+      gender?: 'male' | 'female';
       email?: string;
+      password?: string;
       worker_id?: string;
+    }
+  | {
+      action: 'update_agent';
+      user_id: string;
+      full_name: string;
+      phone?: string | null;
+      username?: string | null;
+      gender?: 'male' | 'female';
+    }
+  | {
+      action: 'set_password';
+      user_id: string;
+      new_password: string;
     }
   | {
       action: 'reset_random_password';
@@ -36,8 +54,9 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function normalizeYemeniPhone(raw: string): string {
+function normalizeYemeniPhone(raw?: string | null): string {
   let digits = (raw ?? '').replace(/\D/g, '');
+  if (!digits) return '';
   if (digits.startsWith('00967')) digits = digits.slice(5);
   else if (digits.startsWith('967') && digits.length >= 12) digits = digits.slice(3);
   if (digits.startsWith('0') && digits.length === 10) digits = digits.slice(1);
@@ -45,11 +64,26 @@ function normalizeYemeniPhone(raw: string): string {
   return digits;
 }
 
+function isValidCanonicalYemeniPhone(raw: string): boolean {
+  return /^9677[01378]\d{7}$/.test(raw);
+}
+
+function normalizeUsername(raw?: string | null): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().toLowerCase().replace(/\s+/g, '');
+  return cleaned.length > 0 ? cleaned : null;
+}
+
 function generateSecureTempPassword(length = 14): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*';
   const bytes = new Uint8Array(length);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+
+function generateOpaqueAgentEmail(): string {
+  const token = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  return `ag_${token}@agents.awn-app.ye`;
 }
 
 Deno.serve(async (req: Request) => {
@@ -102,22 +136,73 @@ Deno.serve(async (req: Request) => {
     const body = (await req.json()) as RequestBody;
 
     if (body.action === 'create_account') {
+      const fullName = body.full_name?.trim() ?? '';
+      if (fullName.length < 2) {
+        return jsonResponse({ ok: false, message: 'يرجى إدخال الاسم الكامل.' }, 400);
+      }
+
       const normalizedPhone = normalizeYemeniPhone(body.phone);
+      const normalizedUsername = normalizeUsername(body.username);
+      const gender = body.gender === 'female' ? 'female' : 'male';
+
+      if (normalizedPhone && !isValidCanonicalYemeniPhone(normalizedPhone)) {
+        return jsonResponse({ ok: false, message: 'رقم الهاتف اليمني غير صالح.' }, 400);
+      }
+
+      if (normalizedUsername && !USERNAME_PATTERN.test(normalizedUsername)) {
+        return jsonResponse(
+          {
+            ok: false,
+            message:
+              'اسم المستخدم يجب أن يكون 3 إلى 32 حرفاً إنجليزياً صغيراً أو أرقاماً أو (_ . -) بدون مسافات.',
+          },
+          400
+        );
+      }
+
+      if (body.role === 'agent' && !normalizedPhone && !normalizedUsername) {
+        return jsonResponse(
+          { ok: false, message: 'يجب إدخال رقم الهاتف أو اسم المستخدم على الأقل للمندوب.' },
+          400
+        );
+      }
+
+      if (body.role === 'worker' && !isValidCanonicalYemeniPhone(normalizedPhone)) {
+        return jsonResponse(
+          { ok: false, message: 'رقم الهاتف اليمني إجباري لمقدّم الخدمة.' },
+          400
+        );
+      }
+
+      if (body.password !== undefined && body.password !== '') {
+        if (body.password.length < 6 || !body.password.trim()) {
+          return jsonResponse(
+            { ok: false, message: 'كلمة السر يجب أن تكون 6 خانات على الأقل.' },
+            400
+          );
+        }
+      }
+
       const email =
         body.email?.trim().toLowerCase() ||
         (body.role === 'worker'
           ? `w_${normalizedPhone}@workers.awn-app.ye`
-          : `a_${normalizedPhone}@agents.awn-app.ye`);
+          : generateOpaqueAgentEmail());
 
-      const tempPassword = generateSecureTempPassword();
+      const initialPassword =
+        body.password && body.password.length >= 6
+          ? body.password
+          : generateSecureTempPassword();
 
       const { data: created, error: createError } = await adminClient.auth.admin.createUser({
         email,
-        password: tempPassword,
+        password: initialPassword,
         email_confirm: true,
         user_metadata: {
-          full_name: body.full_name.trim(),
+          full_name: fullName,
           role: body.role,
+          username: normalizedUsername,
+          gender,
         },
       });
 
@@ -129,15 +214,21 @@ Deno.serve(async (req: Request) => {
 
       const { error: insertProfileErr } = await adminClient.from('profiles').insert({
         id: newUserId,
-        full_name: body.full_name.trim(),
+        full_name: fullName,
         phone: normalizedPhone,
+        username: normalizedUsername,
+        gender,
         role: body.role,
         is_active: true,
       });
 
       if (insertProfileErr) {
         await adminClient.auth.admin.deleteUser(newUserId);
-        return jsonResponse({ ok: false, message: insertProfileErr.message }, 400);
+        const msg =
+          insertProfileErr.code === '23505'
+            ? 'اسم المستخدم مستخدم بالفعل لحساب آخر.'
+            : insertProfileErr.message;
+        return jsonResponse({ ok: false, message: msg }, 400);
       }
 
       if (body.role === 'worker' && body.worker_id) {
@@ -159,13 +250,154 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      // تُعاد كلمة السر المؤقتة مرة واحدة فقط للمدير ولا تُخزّن أبداً في جدول عام
+      // تُعاد كلمة السر مرة واحدة فقط للمدير ولا تُخزّن أبداً في جدول عام
       return jsonResponse({
         ok: true,
         user_id: newUserId,
         email,
-        temp_password: tempPassword,
-        message: 'تم إنشاء الحساب بنجاح. انسخ كلمة السر المؤقتة الآن فلن تظهر مرة أخرى.',
+        username: normalizedUsername,
+        phone: normalizedPhone,
+        temp_password: initialPassword,
+        message: 'تم إنشاء الحساب بنجاح. انسخ بيانات الدخول الآن فلن تظهر كلمة السر مرة أخرى.',
+      });
+    }
+
+    if (body.action === 'update_agent') {
+      if (!body.user_id) {
+        return jsonResponse({ ok: false, message: 'user_id is required.' }, 400);
+      }
+      const fullName = body.full_name?.trim() ?? '';
+      if (fullName.length < 2) {
+        return jsonResponse({ ok: false, message: 'يرجى إدخال الاسم الكامل للمندوب.' }, 400);
+      }
+
+      const normalizedPhone = normalizeYemeniPhone(body.phone);
+      const normalizedUsername = normalizeUsername(body.username);
+      const gender = body.gender === 'female' ? 'female' : 'male';
+
+      if (normalizedPhone && !isValidCanonicalYemeniPhone(normalizedPhone)) {
+        return jsonResponse({ ok: false, message: 'رقم الهاتف اليمني غير صالح.' }, 400);
+      }
+      if (normalizedUsername && !USERNAME_PATTERN.test(normalizedUsername)) {
+        return jsonResponse(
+          {
+            ok: false,
+            message:
+              'اسم المستخدم يجب أن يكون 3 إلى 32 حرفاً إنجليزياً صغيراً أو أرقاماً أو (_ . -) بدون مسافات.',
+          },
+          400
+        );
+      }
+      if (!normalizedPhone && !normalizedUsername) {
+        return jsonResponse(
+          { ok: false, message: 'يجب توفر رقم الهاتف أو اسم المستخدم على الأقل للمندوب.' },
+          400
+        );
+      }
+
+      const { data: targetProfile, error: targetErr } = await adminClient
+        .from('profiles')
+        .select('id, role')
+        .eq('id', body.user_id)
+        .maybeSingle();
+
+      if (targetErr || !targetProfile || targetProfile.role !== 'agent') {
+        return jsonResponse({ ok: false, message: 'حساب المندوب غير موجود.' }, 404);
+      }
+
+      const { error: updateProfileErr } = await adminClient
+        .from('profiles')
+        .update({
+          full_name: fullName,
+          phone: normalizedPhone,
+          username: normalizedUsername,
+          gender,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', body.user_id);
+
+      if (updateProfileErr) {
+        const msg =
+          updateProfileErr.code === '23505'
+            ? 'اسم المستخدم مستخدم بالفعل لحساب آخر.'
+            : updateProfileErr.message;
+        return jsonResponse({ ok: false, message: msg }, 400);
+      }
+
+      // مزامنة بيانات Auth (وتحديث البريد الداخلي فقط للحسابات القديمة ذات النمط المباشر a_ أو au_)
+      const { data: existingAuth } = await adminClient.auth.admin.getUserById(body.user_id);
+      const currentEmail = existingAuth?.user?.email?.toLowerCase() ?? '';
+      const isLegacyDeterministicAgentEmail =
+        /^(?:a|au)_.+@agents\.awn-app\.ye$/.test(currentEmail);
+
+      const authPatch: {
+        email?: string;
+        email_confirm?: boolean;
+        user_metadata: Record<string, unknown>;
+      } = {
+        user_metadata: {
+          ...(existingAuth?.user?.user_metadata ?? {}),
+          full_name: fullName,
+          username: normalizedUsername,
+          gender,
+        },
+      };
+
+      if (isLegacyDeterministicAgentEmail) {
+        const syncedEmail = normalizedPhone
+          ? `a_${normalizedPhone}@agents.awn-app.ye`
+          : `au_${normalizedUsername}@agents.awn-app.ye`;
+        if (syncedEmail !== currentEmail) {
+          authPatch.email = syncedEmail;
+          authPatch.email_confirm = true;
+        }
+      }
+
+      const { error: syncAuthErr } = await adminClient.auth.admin.updateUserById(
+        body.user_id,
+        authPatch
+      );
+
+      if (syncAuthErr) {
+        return jsonResponse(
+          { ok: false, message: `تم تحديث الملف لكن فشلت مزامنة Auth: ${syncAuthErr.message}` },
+          400
+        );
+      }
+
+      return jsonResponse({
+        ok: true,
+        user_id: body.user_id,
+        username: normalizedUsername,
+        phone: normalizedPhone,
+        email: authPatch.email ?? currentEmail,
+        message: 'تم تحديث بيانات المندوب ومزامنة معرّف الدخول بنجاح.',
+      });
+    }
+
+    if (body.action === 'set_password') {
+      if (!body.user_id) {
+        return jsonResponse({ ok: false, message: 'user_id is required.' }, 400);
+      }
+      if (!body.new_password || body.new_password.length < 6 || !body.new_password.trim()) {
+        return jsonResponse(
+          { ok: false, message: 'كلمة السر الجديدة يجب أن تكون 6 خانات على الأقل.' },
+          400
+        );
+      }
+
+      const { error: resetError } = await adminClient.auth.admin.updateUserById(body.user_id, {
+        password: body.new_password,
+      });
+
+      if (resetError) {
+        return jsonResponse({ ok: false, message: resetError.message }, 400);
+      }
+
+      return jsonResponse({
+        ok: true,
+        user_id: body.user_id,
+        message: 'تم تعيين كلمة السر الجديدة بنجاح.',
       });
     }
 
@@ -194,6 +426,9 @@ Deno.serve(async (req: Request) => {
     if (body.action === 'toggle_active') {
       if (!body.user_id || typeof body.is_active !== 'boolean') {
         return jsonResponse({ ok: false, message: 'user_id and is_active are required.' }, 400);
+      }
+      if (body.user_id === userData.user.id && !body.is_active) {
+        return jsonResponse({ ok: false, message: 'لا يمكن تعطيل حسابك الإداري الحالي.' }, 400);
       }
 
       const { error: toggleProfileErr } = await adminClient
