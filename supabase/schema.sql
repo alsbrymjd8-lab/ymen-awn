@@ -1120,7 +1120,7 @@ insert into public.settings (
   '',
   '',
   '',
-  ''
+  'https://github.com/alsbrymjd8-lab/ymen-awn/releases/download/latest/awn.apk'
 ) on conflict (id) do nothing;
 
 -- 9.2) أمانة العاصمة (صنعاء) والمديريات العشر

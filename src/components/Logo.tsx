@@ -12,27 +12,21 @@ const SIZE_CLASSES: Record<NonNullable<LogoProps['size']>, string> = {
 };
 
 /**
- * مكوّن شعار «عون» الرسمي (شعار المصافحة والأدوات).
- *
- * ضع الشعار الرسمي في المسار:
- *   public/assets/awn-logo.png
- *
- * يتفادى ظهور مربع أبيض حاد في الوضع الداكن عبر حاوية دائرية/مستديرة ناعمة،
- * ويعرض تلقائياً شعار SVG قرمزي/فحمي مؤقت باسم «عون» عند عدم توفر الملف بعد.
+ * مكوّن شعار «عون» الرسمي (المصافحة القرمزية المعتمدة في المنصة وأيقونة التطبيق).
  */
 export function Logo({ size = 'md', className = '' }: LogoProps) {
   const [imageFailed, setImageFailed] = useState(false);
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--border-soft)] bg-white/95 p-0.5 shadow-xs ring-1 ring-black/5 transition dark:border-white/15 dark:bg-[#F2F4F7]/95 dark:ring-white/10 ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white p-0.5 shadow-xs ring-1 ring-black/6 transition dark:ring-white/15 ${SIZE_CLASSES[size]} ${className}`}
     >
       {!imageFailed ? (
         <img
           src="/assets/awn-logo.png"
           alt="شعار عون"
           onError={() => setImageFailed(true)}
-          className="h-full w-full rounded-full object-contain p-0.5"
+          className="h-full w-full rounded-[14px] object-contain"
         />
       ) : (
         <svg
@@ -43,18 +37,13 @@ export function Logo({ size = 'md', className = '' }: LogoProps) {
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
-          <circle cx="32" cy="32" r="30" fill="#D6192C" />
-          <circle cx="32" cy="32" r="24" stroke="#FFFFFF" strokeOpacity="0.28" strokeWidth="2" />
-          <path
-            d="M32 13L47 21.5V34.5C47 42.6 40.6 48 32 50.5C23.4 48 17 42.6 17 34.5V21.5L32 13Z"
-            fill="#22252A"
-          />
+          <rect width="64" height="64" rx="16" fill="#D6192C" />
           <text
             x="32"
-            y="38"
+            y="39"
             textAnchor="middle"
             fill="#FFFFFF"
-            fontSize="14.5"
+            fontSize="18"
             fontWeight="900"
             fontFamily="Cairo, Tajawal, sans-serif"
           >

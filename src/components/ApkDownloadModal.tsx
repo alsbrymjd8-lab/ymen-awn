@@ -7,6 +7,9 @@ interface ApkDownloadModalProps {
   apkUrl: string;
 }
 
+const DEFAULT_APK_URL =
+  'https://github.com/alsbrymjd8-lab/ymen-awn/releases/download/latest/awn.apk';
+
 const ENV_APK_URL =
   typeof import.meta.env.VITE_APK_DOWNLOAD_URL === 'string'
     ? import.meta.env.VITE_APK_DOWNLOAD_URL.trim()
@@ -15,7 +18,7 @@ const ENV_APK_URL =
 export function ApkDownloadModal({ isOpen, onClose, apkUrl }: ApkDownloadModalProps) {
   if (!isOpen) return null;
 
-  const resolvedUrl = (apkUrl?.trim() || ENV_APK_URL).trim();
+  const resolvedUrl = (apkUrl?.trim() || ENV_APK_URL || DEFAULT_APK_URL).trim();
   const hasValidUrl = /^https?:\/\//i.test(resolvedUrl);
 
   return (

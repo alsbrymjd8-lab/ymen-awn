@@ -123,7 +123,8 @@ export const DEMO_SETTINGS: AppSettings = {
   payment_wallet_holder: '',
   payment_instructions: '',
   emergency_note: '',
-  apk_download_url: '',
+  apk_download_url:
+    'https://github.com/alsbrymjd8-lab/ymen-awn/releases/download/latest/awn.apk',
   updated_at: nowIso(24),
 };
 

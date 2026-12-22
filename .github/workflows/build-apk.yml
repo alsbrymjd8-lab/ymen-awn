@@ -109,6 +109,6 @@ jobs:
           tag_name: latest
           name: ${{ steps.check_secrets.outputs.signed == 'true' && 'تطبيق عون للأندرويد (Release)' || 'تطبيق عون للأندرويد (Debug Preview)' }}
           draft: false
-          prerelease: ${{ steps.check_secrets.outputs.signed != 'true' }}
+          prerelease: false
           files: awn.apk
           generate_release_notes: true
