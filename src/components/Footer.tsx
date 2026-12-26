@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Download, MessageCircle, Phone } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { dataAdapter } from '../services/dataService';
@@ -96,8 +97,16 @@ export function Footer() {
             </div>
           </div>
 
-          <div className="mt-6 border-t border-[var(--border-soft)] pt-4 text-center text-[11px] text-[var(--text-secondary)]">
-            جميع الحقوق محفوظة لمنصة عون © {CURRENT_YEAR}
+          <div className="mt-6 flex flex-col items-center justify-between gap-2 border-t border-[var(--border-soft)] pt-4 text-center text-[11px] text-[var(--text-secondary)] sm:flex-row">
+            <span>جميع الحقوق محفوظة لمنصة عون © {CURRENT_YEAR}</span>
+            <nav aria-label="الروابط القانونية" className="flex items-center gap-4 font-bold">
+              <Link to="/privacy" className="transition hover:text-[var(--brand-primary)] dark:hover:text-white">
+                سياسة الخصوصية وحذف الحساب
+              </Link>
+              <Link to="/terms" className="transition hover:text-[var(--brand-primary)] dark:hover:text-white">
+                الشروط والسياسات
+              </Link>
+            </nav>
           </div>
         </div>
       </footer>

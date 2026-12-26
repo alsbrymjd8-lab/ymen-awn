@@ -1,8 +1,42 @@
 // ============================================================================
-// عون (Awn) v2.0 — Core Domain Types
+// عون (Awn) v6.1 — Core Domain Types (Backwards compatible with v2.0 - v5.2 + P0/P1)
 // ============================================================================
 
 export type UserRole = 'admin' | 'agent' | 'worker';
+
+export type CommissionType = 'percentage' | 'fixed';
+export type WorkerCategory = 'craftsman' | 'employee';
+export type WorkerProfileMode = 'with_dashboard' | 'no_dashboard';
+export type WorkScheduleType = 'full_time' | 'part_time' | 'both';
+export type EmployeeAvailabilityStatus = 'available' | 'hired';
+export type CvMode = 'pdf' | 'form' | 'both';
+
+export interface CvStatement {
+  summary?: string;
+  work_experiences: string[];
+  courses: string[];
+  languages: string[];
+}
+export type OrderType = 'daily' | 'employee';
+export type PreferredTimeMode = 'preset' | 'manual';
+export type MessageSenderRole = 'customer' | 'worker' | 'admin';
+export type AccountDeletionRequesterType = 'worker' | 'web_visitor';
+export type AccountDeletionStatus = 'pending' | 'processing' | 'completed' | 'rejected';
+
+export interface WeeklyAvailabilityDay {
+  enabled: boolean;
+  from?: string;
+  to?: string;
+}
+
+export type WeeklyAvailability = Record<string, WeeklyAvailabilityDay>;
+
+export type WorkerBadgeTierId = 'verified' | 'reliable' | 'active' | 'pro' | 'elite';
+
+export interface WorkerBadgeInfo {
+  id: WorkerBadgeTierId;
+  label: string;
+}
 
 export interface Profile {
   id: string;
@@ -48,6 +82,7 @@ export interface TradeCategory {
   id: string;
   name: string;
   icon_name: string;
+  is_remote_allowed?: boolean;
   is_active: boolean;
   sort_order: number;
 }
@@ -57,6 +92,7 @@ export interface Trade {
   category_id: string;
   name: string;
   search_keywords: string[];
+  is_remote_allowed?: boolean;
   is_featured: boolean;
   is_active: boolean;
   sort_order: number;
@@ -76,6 +112,18 @@ export interface AppSettings {
   payment_instructions: string;
   emergency_note: string;
   apk_download_url: string;
+  customer_normal_commission_type?: CommissionType;
+  customer_normal_commission_value?: number;
+  worker_no_dashboard_commission_type?: CommissionType;
+  worker_no_dashboard_commission_value?: number;
+  customer_emergency_commission_type?: CommissionType;
+  customer_emergency_commission_value?: number;
+  employee_commission_type?: CommissionType;
+  employee_commission_value?: number;
+  emergency_enabled?: boolean;
+  loyalty_orders_threshold?: number;
+  loyalty_discount_cap?: number;
+  inactivity_no_response_threshold?: number;
   updated_at: string;
 }
 
@@ -90,7 +138,8 @@ export type WorkerStatusV2 =
   | 'needs_docs'
   | 'approved'
   | 'rejected'
-  | 'suspended';
+  | 'suspended'
+  | 'inactive';
 
 export interface WorkerRecord {
   id: string;
@@ -127,18 +176,58 @@ export interface WorkerRecord {
   completed_orders_count: number;
   avg_rating: number;
   fcm_tokens: string[];
+  // v6.1 fields (optional for backwards compatibility with legacy rows)
+  worker_category?: WorkerCategory;
+  profile_mode?: WorkerProfileMode;
+  is_read_only_mode?: boolean;
+  weekly_availability?: WeeklyAvailability | null;
+  accepts_emergency?: boolean;
+  portfolio_pdf_paths?: string[];
+  employee_code?: string | null;
+  job_title?: string | null;
+  specialization?: string | null;
+  education_degree?: string | null;
+  education_institution?: string | null;
+  expected_salary?: number | null;
+  work_schedule_type?: WorkScheduleType | null;
+  employee_skills?: string[];
+  cv_path?: string | null;
+  cv_mode?: CvMode;
+  cv_statement?: CvStatement | null;
+  has_cv_pdf?: boolean;
+  certificate_paths?: string[];
+  employee_availability_status?: EmployeeAvailabilityStatus;
+  warnings_count?: number;
+  no_response_count?: number;
+  reactivation_requested_at?: string | null;
+  terms_accepted?: boolean;
+  privacy_accepted?: boolean;
+  policy_accepted_at?: string | null;
   created_at: string;
+}
+
+export interface WorkerWarningRecord {
+  id: string;
+  worker_id: string;
+  order_id: string | null;
+  reason: string;
+  deduction_amount: number;
+  is_active: boolean;
+  created_by?: string | null;
+  created_at: string;
+  resolved_at: string | null;
 }
 
 /**
  * Restricted summary view exposed to agents for workers they registered
  * via safe RPC `get_agent_registered_workers`.
- * Explicitly excludes ID documents, phone numbers, alt phones, exact addresses, and admin_notes.
+ * Explicitly excludes ID documents, phone numbers, alt phones, exact addresses, salaries, CVs, and admin_notes.
  */
 export interface AgentWorkerSummary {
   id: string;
   full_name: string;
   gender: WorkerGender;
+  worker_category?: WorkerCategory;
   trades: string[];
   area: string;
   id_doc_type: WorkerIdDocType;
@@ -157,6 +246,7 @@ export interface AgentPortalStats {
   approved: number;
   rejected: number;
   suspended: number;
+  inactive?: number;
 }
 
 export interface AgentRegisteredWorkersPayload {
@@ -169,6 +259,10 @@ export interface AgentResubmitDocsInput {
   id_doc_type: WorkerIdDocType;
   id_front_file?: File | Blob | string | null;
   id_back_file?: File | Blob | string | null;
+  cv_file?: File | Blob | string | null;
+  cv_mode?: CvMode;
+  cv_statement?: CvStatement | null;
+  certificate_files?: Array<File | Blob | string>;
 }
 
 export interface AgentResubmitDocsResult {
@@ -199,6 +293,24 @@ export interface RegisterWorkerV2Input {
   password?: string;
   registered_by_agent_id?: string | null;
   registered_by_agent_name?: string | null;
+  // v6.1 fields
+  worker_category?: WorkerCategory;
+  weekly_availability?: WeeklyAvailability | null;
+  accepts_emergency?: boolean;
+  portfolio_pdf_files?: Array<File | Blob | string>;
+  job_title?: string | null;
+  specialization?: string | null;
+  education_degree?: string | null;
+  education_institution?: string | null;
+  expected_salary?: number | null;
+  work_schedule_type?: WorkScheduleType | null;
+  employee_skills?: string[];
+  cv_file?: File | Blob | string | null;
+  cv_mode?: CvMode;
+  cv_statement?: CvStatement | null;
+  certificate_files?: Array<File | Blob | string>;
+  terms_accepted?: boolean;
+  privacy_accepted?: boolean;
 }
 
 export interface WorkerSelfUpdateInput {
@@ -208,6 +320,12 @@ export interface WorkerSelfUpdateInput {
   avatar_path?: string | null;
   bio?: string | null;
   work_photo_paths?: string[];
+  portfolio_pdf_paths?: string[];
+  cv_path?: string | null;
+  cv_mode?: CvMode;
+  cv_statement?: CvStatement | null;
+  has_cv_pdf?: boolean;
+  certificate_paths?: string[];
   fcm_tokens?: string[];
 }
 
@@ -219,15 +337,34 @@ export interface AdminWorkerUpdateInput {
   profile_update_needs_review?: boolean;
   auth_user_id?: string | null;
   is_available_today?: boolean;
+  worker_category?: WorkerCategory;
+  profile_mode?: WorkerProfileMode;
+  is_read_only_mode?: boolean;
+  weekly_availability?: WeeklyAvailability | null;
+  accepts_emergency?: boolean;
+  no_response_count?: number;
+  reactivation_requested_at?: string | null;
+  employee_availability_status?: EmployeeAvailabilityStatus;
+  expected_salary?: number | null;
+  job_title?: string | null;
+  specialization?: string | null;
+  education_degree?: string | null;
+  education_institution?: string | null;
+  work_schedule_type?: WorkScheduleType | null;
+  employee_skills?: string[];
 }
 
 // ---------------- Orders ----------------
 
 export type OrderStatusV2 =
   | 'new'
+  | 'awaiting_worker_quote'
+  | 'worker_quoted'
   | 'quoted'
   | 'payment_submitted'
   | 'confirmed'
+  | 'on_the_way'
+  | 'arrived'
   | 'pending_admin_review'
   | 'completed'
   | 'cancelled';
@@ -262,9 +399,14 @@ export interface OrderRecord {
   disclaimer_accepted: boolean;
   payment_receipt_path: string | null;
   payment_verified: boolean;
+  awaiting_worker_quote_at?: string | null;
+  worker_quoted_at?: string | null;
   quoted_at?: string | null;
   payment_submitted_at?: string | null;
   confirmed_at?: string | null;
+  on_the_way_at?: string | null;
+  arrived_at?: string | null;
+  pending_admin_review_at?: string | null;
   worker_marked_done_at: string | null;
   completed_at?: string | null;
   cancelled_at?: string | null;
@@ -281,6 +423,48 @@ export interface OrderRecord {
   transfer_fee_note: string | null;
   payout_date: string | null;
   admin_notes: string | null;
+  // v6.1 fields
+  order_type?: OrderType;
+  preferred_time_mode?: PreferredTimeMode;
+  preferred_date?: string | null;
+  preferred_time_manual?: string | null;
+  preferred_time_note?: string | null;
+  is_remote_service?: boolean;
+  customer_lat?: number | null;
+  customer_lng?: number | null;
+  show_gps_to_worker?: boolean;
+  customer_budget_estimate?: number | null;
+  proposed_worker_schedule?: string | null;
+  declined_worker_ids?: string[];
+  worker_quote_decline_reason?: string | null;
+  worker_profile_mode_snapshot?: WorkerProfileMode | null;
+  customer_commission_type_snapshot?: CommissionType | null;
+  customer_commission_rate_snapshot?: number | null;
+  customer_commission_base_snapshot?: number | null;
+  customer_commission_snapshot?: number | null;
+  worker_commission_type_snapshot?: CommissionType | null;
+  worker_commission_rate_snapshot?: number | null;
+  worker_commission_snapshot?: number | null;
+  loyalty_discount_applied?: boolean;
+  loyalty_discount_amount?: number;
+  emergency_speed_bonus?: number;
+  warning_deduction_amount?: number;
+  transfer_fee_amount?: number;
+  company_name?: string | null;
+  company_contact_person?: string | null;
+  requested_job_title?: string | null;
+  requested_specialization?: string | null;
+  requested_experience_years?: number | null;
+  requested_education?: string | null;
+  requested_work_schedule?: WorkScheduleType | null;
+  proposed_salary?: number | null;
+  agreed_salary?: number | null;
+  work_location_text?: string | null;
+  cv_unlocked_after_payment?: boolean;
+  no_refund_policy_accepted?: boolean;
+  terms_accepted?: boolean;
+  privacy_accepted?: boolean;
+  policy_accepted_at?: string | null;
   created_at: string;
 }
 
@@ -299,6 +483,28 @@ export interface CreateOrderV2Input {
   preferred_worker_gender?: PreferredWorkerGender;
   is_emergency?: boolean;
   order_photo_file?: File | Blob | string | null;
+  // v6.1 fields
+  order_type?: OrderType;
+  preferred_time_mode?: PreferredTimeMode;
+  preferred_date?: string | null;
+  preferred_time_manual?: string | null;
+  preferred_time_note?: string | null;
+  customer_lat?: number | null;
+  customer_lng?: number | null;
+  customer_budget_estimate?: number | null;
+  terms_accepted?: boolean;
+  privacy_accepted?: boolean;
+  company_name?: string | null;
+  company_contact_person?: string | null;
+  requested_job_title?: string | null;
+  requested_specialization?: string | null;
+  requested_experience_years?: number | null;
+  requested_education?: string | null;
+  requested_work_schedule?: WorkScheduleType | null;
+  proposed_salary?: number | null;
+  work_location_text?: string | null;
+  no_refund_policy_accepted?: boolean;
+  assigned_worker_id?: string | null;
 }
 
 export interface CreatedOrderReceipt {
@@ -309,12 +515,38 @@ export interface CreatedOrderReceipt {
   created_at: string;
 }
 
+export interface EmployeeSummaryView {
+  employee_code: string | null;
+  job_title: string | null;
+  specialization: string | null;
+  experience_years: number;
+  education_degree: string | null;
+  education_institution: string | null;
+  work_schedule_type: WorkScheduleType | null;
+  employee_skills: string[];
+  gender: WorkerGender;
+  cv_mode?: CvMode;
+  has_cv_pdf?: boolean;
+  cv_statement?: CvStatement | null;
+}
+
+export interface EmployeeUnlockedProfileView {
+  full_name: string;
+  phone: string;
+  general_area: string;
+  cv_mode?: CvMode;
+  has_cv_pdf?: boolean;
+  cv_statement?: CvStatement | null;
+  cv_ready_for_delivery: boolean;
+}
+
 /**
  * Customer-facing tracking payload returned by RPC `get_order_for_customer`.
- * Contains no worker phone number, no exact location, and no internal commission breakdown.
+ * Contains no tracking_token, no worker phone number (except unlocked B2B), no exact location, and no internal commission breakdown.
  */
 export interface CustomerOrderTrackingView {
   order_code: string;
+  order_type?: OrderType;
   status: OrderStatusV2;
   trade_name: string | null;
   custom_trade_text: string | null;
@@ -322,14 +554,37 @@ export interface CustomerOrderTrackingView {
   district_name: string | null;
   custom_area_text: string | null;
   preferred_time: string;
+  preferred_time_mode?: PreferredTimeMode;
+  preferred_date?: string | null;
+  preferred_time_manual?: string | null;
+  preferred_time_note?: string | null;
+  is_remote_service?: boolean;
   preferred_worker_gender: PreferredWorkerGender;
   is_emergency: boolean;
   final_price: number | null;
   scheduled_at_note: string | null;
+  proposed_worker_schedule?: string | null;
   disclaimer_accepted: boolean;
   payment_verified: boolean;
+  loyalty_discount_applied?: boolean;
+  loyalty_discount_amount?: number;
   worker_first_name: string | null;
   worker_general_area: string | null;
+  worker_badge?: WorkerBadgeInfo | null;
+  unread_messages_count?: number;
+  company_name?: string | null;
+  requested_job_title?: string | null;
+  requested_specialization?: string | null;
+  requested_work_schedule?: WorkScheduleType | null;
+  agreed_salary?: number | null;
+  work_location_text?: string | null;
+  cv_unlocked_after_payment?: boolean;
+  no_refund_policy_accepted?: boolean;
+  cv_mode?: CvMode | null;
+  has_cv_pdf?: boolean;
+  cv_ready_for_delivery?: boolean;
+  employee_summary?: EmployeeSummaryView | null;
+  employee_unlocked_profile?: EmployeeUnlockedProfileView | null;
   customer_rating: number | null;
   customer_feedback: string | null;
   customer_confirmed_at?: string | null;
@@ -342,17 +597,31 @@ export interface CustomerOrderTrackingView {
 
 /**
  * Worker-facing assigned order view returned by RPC `get_worker_dashboard_data`.
- * Explicitly excludes customer_phone, customer_address_notes, final_price, and commission_amount.
+ * Explicitly excludes customer_phone, customer_address_notes, final_price, and customer commission breakdown.
  */
 export interface WorkerOrderView {
   id: string;
   order_code: string;
+  order_type?: OrderType;
   service_name: string;
   general_area: string;
   preferred_time: string;
+  preferred_time_mode?: PreferredTimeMode;
+  preferred_date?: string | null;
+  preferred_time_manual?: string | null;
+  preferred_time_note?: string | null;
+  is_remote_service?: boolean;
   scheduled_at_note: string | null;
+  proposed_worker_schedule?: string | null;
   is_emergency: boolean;
+  details?: string | null;
+  trade_extra_answers?: Record<string, unknown> | null;
+  customer_budget_estimate?: number | null;
   worker_wage: number | null;
+  worker_commission_snapshot?: number | null;
+  emergency_speed_bonus?: number;
+  warning_deduction_amount?: number;
+  transfer_fee_amount?: number;
   status: OrderStatusV2;
   worker_payout_status: PayoutStatus;
   payout_method?: PayoutMethod | null;
@@ -361,6 +630,10 @@ export interface WorkerOrderView {
   transfer_fee_note: string | null;
   cancellation_note: string | null;
   worker_marked_done_at: string | null;
+  show_gps_to_worker?: boolean;
+  customer_lat?: number | null;
+  customer_lng?: number | null;
+  unread_messages_count?: number;
   created_at: string;
 }
 
@@ -382,6 +655,9 @@ export interface WorkerDashboardData {
     phone?: string;
     full_name: string;
     gender?: WorkerGender;
+    worker_category?: WorkerCategory;
+    profile_mode?: WorkerProfileMode;
+    is_read_only_mode?: boolean;
     trade_ids: string[];
     trades_custom: string[];
     experience_years: number;
@@ -391,25 +667,70 @@ export interface WorkerDashboardData {
     avatar_path: string | null;
     bio: string | null;
     work_photo_paths: string[];
+    portfolio_pdf_paths?: string[];
+    weekly_availability?: WeeklyAvailability | null;
+    accepts_emergency?: boolean;
+    employee_code?: string | null;
+    job_title?: string | null;
+    specialization?: string | null;
+    education_degree?: string | null;
+    education_institution?: string | null;
+    expected_salary?: number | null;
+    work_schedule_type?: WorkScheduleType | null;
+    employee_skills?: string[];
+    cv_path?: string | null;
+    cv_mode?: CvMode;
+    cv_statement?: CvStatement | null;
+    has_cv_pdf?: boolean;
+    certificate_paths?: string[];
+    employee_availability_status?: EmployeeAvailabilityStatus;
     status: WorkerStatusV2;
     is_available_today: boolean;
     profile_update_needs_review: boolean;
     last_profile_update_at: string | null;
     completed_orders_count: number;
     avg_rating: number;
+    warnings_count?: number;
+    no_response_count?: number;
+    reactivation_requested_at?: string | null;
+    badge?: WorkerBadgeInfo | null;
     created_at: string;
   };
   orders: WorkerOrderView[];
   notifications: WorkerNotification[];
+  warnings?: WorkerWarningRecord[];
+}
+
+export interface WorkerUpdateEmployeeProfileInput {
+  job_title?: string | null;
+  specialization?: string | null;
+  education_degree?: string | null;
+  education_institution?: string | null;
+  expected_salary?: number | null;
+  work_schedule_type?: WorkScheduleType | null;
+  employee_skills?: string[];
+  cv_mode?: CvMode;
+  cv_statement?: CvStatement | null;
+  cv_path?: string | null;
+  certificate_paths?: string[];
 }
 
 export interface AdminUpdateWorkerProfileInput {
   is_available_today?: boolean;
+  accepts_emergency?: boolean;
+  weekly_availability?: WeeklyAvailability | null;
   trade_ids?: string[];
   trades_custom?: string[];
   avatar_path?: string | null;
   bio?: string | null;
   work_photo_paths?: string[];
+  portfolio_pdf_paths?: string[];
+  cv_path?: string | null;
+  cv_mode?: CvMode;
+  cv_statement?: CvStatement | null;
+  has_cv_pdf?: boolean;
+  certificate_paths?: string[];
+  employee_availability_status?: EmployeeAvailabilityStatus;
   profile_update_needs_review?: boolean;
 }
 
@@ -431,6 +752,151 @@ export interface AdminOrderUpdateInput {
   transfer_fee_note?: string | null;
   payout_date?: string | null;
   admin_notes?: string | null;
+  // v6.1 fields
+  show_gps_to_worker?: boolean;
+  proposed_worker_schedule?: string | null;
+  worker_quote_decline_reason?: string | null;
+  worker_profile_mode_snapshot?: WorkerProfileMode | null;
+  customer_commission_type_snapshot?: CommissionType | null;
+  customer_commission_rate_snapshot?: number | null;
+  customer_commission_base_snapshot?: number | null;
+  customer_commission_snapshot?: number | null;
+  worker_commission_type_snapshot?: CommissionType | null;
+  worker_commission_rate_snapshot?: number | null;
+  worker_commission_snapshot?: number | null;
+  loyalty_discount_applied?: boolean;
+  loyalty_discount_amount?: number;
+  emergency_speed_bonus?: number;
+  warning_deduction_amount?: number;
+  transfer_fee_amount?: number;
+  agreed_salary?: number | null;
+  cv_unlocked_after_payment?: boolean;
+}
+
+// ---------------- Chat, Moderation, B2B & Deletion ----------------
+
+export interface OrderMessageRecord {
+  id: string;
+  order_id: string;
+  sender_role: MessageSenderRole;
+  sender_profile_id?: string | null;
+  body: string;
+  is_read_by_customer?: boolean;
+  is_read_by_worker?: boolean;
+  is_read_by_admin?: boolean;
+  created_at: string;
+}
+
+export interface SendOrderMessageResult {
+  ok: boolean;
+  blocked: boolean;
+  violation_type?: string | null;
+  reason?: string | null;
+  warning?: string | null;
+  message?: OrderMessageRecord;
+}
+
+export interface ChatViolationRecord {
+  id: string;
+  order_id: string;
+  sender_role: Extract<MessageSenderRole, 'customer' | 'worker'>;
+  sender_phone: string | null;
+  sender_worker_id: string | null;
+  attempted_body: string;
+  violation_type: string;
+  matched_reason: string;
+  is_reviewed: boolean;
+  reviewed_by: string | null;
+  created_at: string;
+}
+
+export interface BlockedPhoneRecord {
+  phone: string;
+  reason: string;
+  source_violation_id: string | null;
+  blocked_by: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface AccountDeletionRequestRecord {
+  id: string;
+  requester_type: AccountDeletionRequesterType;
+  worker_id: string | null;
+  full_name: string;
+  phone: string;
+  reason: string | null;
+  has_open_orders_snapshot: boolean;
+  has_unpaid_balance_snapshot: boolean;
+  status: AccountDeletionStatus;
+  admin_notes: string | null;
+  requested_at: string;
+  processed_at: string | null;
+}
+
+export interface SubmitAccountDeletionInput {
+  requester_type: AccountDeletionRequesterType;
+  full_name: string;
+  phone: string;
+  reason?: string | null;
+  worker_id?: string | null;
+}
+
+export interface SubmitAccountDeletionResult {
+  id: string;
+  status: AccountDeletionStatus;
+  has_open_orders_snapshot: boolean;
+  has_unpaid_balance_snapshot: boolean;
+  requested_at: string;
+}
+
+export interface CandidateWorkerView {
+  id: string;
+  full_name: string;
+  gender: WorkerGender;
+  phone: string;
+  worker_category: WorkerCategory;
+  profile_mode: WorkerProfileMode;
+  is_available_today: boolean;
+  accepts_emergency: boolean;
+  weekly_availability: WeeklyAvailability | null;
+  previously_declined: boolean;
+  has_matching_trade: boolean;
+  location_match_level: 'district' | 'governorate' | 'remote' | 'other';
+  completed_orders_count: number;
+  avg_rating: number;
+  warnings_count: number;
+  no_response_count: number;
+  employee_code: string | null;
+  job_title: string | null;
+  specialization: string | null;
+  expected_salary: number | null;
+  work_schedule_type: WorkScheduleType | null;
+  employee_availability_status: EmployeeAvailabilityStatus;
+}
+
+export interface CustomerLoyaltyStatus {
+  eligible: boolean;
+  completed_since_last: number;
+  threshold: number;
+  discount_cap: number;
+  locked_by_open_order_code: string | null;
+}
+
+export interface PublicEmployeeCatalogItem {
+  id: string;
+  employee_code: string | null;
+  gender: WorkerGender;
+  job_title: string | null;
+  specialization: string | null;
+  experience_years: number;
+  education_degree: string | null;
+  education_institution: string | null;
+  expected_salary: number | null;
+  work_schedule_type: WorkScheduleType | null;
+  employee_skills: string[];
+  employee_availability_status: EmployeeAvailabilityStatus;
+  governorate_name: string | null;
 }
 
 // ---------------- Storage & Admin Edge Function Contracts ----------------
@@ -506,6 +972,7 @@ export interface DataAdapter {
   getTrades(categoryId?: string, includeInactive?: boolean): Promise<Trade[]>;
   getSettings(): Promise<AppSettings>;
   updateSettings(patch: UpdateAppSettingsInput): Promise<AppSettings>;
+  getPublicEmployeesCatalog(): Promise<PublicEmployeeCatalogItem[]>;
 
   // Public / Customer Orders & RPCs
   createOrder(input: CreateOrderV2Input): Promise<CreatedOrderReceipt>;
@@ -534,6 +1001,20 @@ export interface DataAdapter {
     rating: number;
     feedback?: string;
   }): Promise<boolean>;
+  getOrderMessagesCustomer(
+    orderCode: string,
+    trackingToken: string,
+    phone?: string
+  ): Promise<OrderMessageRecord[]>;
+  sendOrderMessageCustomer(
+    orderCode: string,
+    trackingToken: string,
+    body: string,
+    phone?: string
+  ): Promise<SendOrderMessageResult>;
+  submitAccountDeletionRequest(
+    input: SubmitAccountDeletionInput
+  ): Promise<SubmitAccountDeletionResult>;
 
   // Workers (Public / Agent / Worker / Admin)
   registerWorker(
@@ -547,7 +1028,36 @@ export interface DataAdapter {
   updateWorkerOwnProfile(patch: WorkerSelfUpdateInput): Promise<boolean>;
   uploadWorkerAvatar(file: File | Blob | string): Promise<string>;
   uploadWorkerWorkPhoto(file: File | Blob | string): Promise<string>;
+  uploadWorkerPortfolioPdf(file: File | Blob | string): Promise<string>;
+  uploadWorkerCv(file: File | Blob | string): Promise<string>;
+  uploadWorkerCertificate(file: File | Blob | string): Promise<string>;
   workerMarkOrderDone(orderId: string): Promise<boolean>;
+  workerSubmitQuote(
+    orderId: string,
+    workerWage: number,
+    proposedSchedule?: string | null
+  ): Promise<boolean>;
+  workerDeclineQuote(orderId: string, reason?: string | null): Promise<boolean>;
+  workerAdvanceOrderStep(
+    orderId: string,
+    nextStep: 'on_the_way' | 'arrived' | 'pending_admin_review'
+  ): Promise<boolean>;
+  workerRequestReactivation(): Promise<{ ok: boolean; reactivation_requested_at: string }>;
+  workerUpdateAvailabilitySchedule(
+    weeklyAvailability: WeeklyAvailability | null,
+    acceptsEmergency: boolean
+  ): Promise<boolean>;
+  workerUpdateEmployeeAvailability(
+    status: EmployeeAvailabilityStatus
+  ): Promise<boolean>;
+  workerUpdateEmployeeProfile(
+    patch: WorkerUpdateEmployeeProfileInput
+  ): Promise<boolean>;
+  getOrderMessagesWorker(orderId: string): Promise<OrderMessageRecord[]>;
+  sendOrderMessageWorker(
+    orderId: string,
+    body: string
+  ): Promise<SendOrderMessageResult>;
   markNotificationRead(notificationId: string): Promise<void>;
   subscribeToWorkerNotifications(
     workerId: string,
@@ -562,6 +1072,55 @@ export interface DataAdapter {
     workerId: string,
     patch: AdminUpdateWorkerProfileInput
   ): Promise<boolean>;
+  adminGetCandidateWorkers(orderId: string): Promise<CandidateWorkerView[]>;
+  adminGetCustomerLoyaltyStatus(customerPhone: string): Promise<CustomerLoyaltyStatus>;
+  adminIncrementWorkerNoResponse(workerId: string): Promise<{
+    id: string;
+    no_response_count: number;
+    status: WorkerStatusV2;
+    threshold: number;
+  }>;
+  adminResetWorkerNoResponse(workerId: string): Promise<{
+    id: string;
+    no_response_count: number;
+    status: WorkerStatusV2;
+  }>;
+  adminConvertWorkerProfileMode(
+    workerId: string,
+    newMode: WorkerProfileMode
+  ): Promise<{ id: string; profile_mode: WorkerProfileMode; is_read_only_mode: boolean }>;
+  adminListWorkerWarnings(workerId?: string): Promise<WorkerWarningRecord[]>;
+  adminAddWorkerWarning(params: {
+    worker_id: string;
+    order_id?: string | null;
+    reason: string;
+    deduction_amount?: number;
+  }): Promise<{
+    warning: WorkerWarningRecord;
+    warnings_count: number;
+    worker_status: WorkerStatusV2;
+  }>;
+  adminResolveWorkerWarning(warningId: string): Promise<{
+    warning: WorkerWarningRecord;
+    warnings_count: number;
+    worker_status: WorkerStatusV2;
+  }>;
+  adminGetOrderMessages(orderId: string): Promise<OrderMessageRecord[]>;
+  adminSendOrderMessage(orderId: string, body: string): Promise<OrderMessageRecord>;
+  adminListChatViolations(): Promise<ChatViolationRecord[]>;
+  adminMarkChatViolationReviewed(violationId: string): Promise<void>;
+  adminListBlockedPhones(): Promise<BlockedPhoneRecord[]>;
+  adminBlockPhone(params: {
+    phone: string;
+    reason: string;
+    source_violation_id?: string | null;
+  }): Promise<BlockedPhoneRecord>;
+  adminUnblockPhone(phone: string): Promise<void>;
+  adminListAccountDeletionRequests(): Promise<AccountDeletionRequestRecord[]>;
+  adminUpdateAccountDeletionRequest(
+    id: string,
+    patch: { status: AccountDeletionStatus; admin_notes?: string | null }
+  ): Promise<AccountDeletionRequestRecord>;
   changeOwnPasswordWithCurrent(
     currentPassword: string,
     newPassword: string
@@ -614,6 +1173,7 @@ export interface DataAdapter {
     id?: string;
     name: string;
     icon_name?: string;
+    is_remote_allowed?: boolean;
     is_active?: boolean;
     sort_order: number;
   }): Promise<TradeCategory>;
@@ -623,6 +1183,7 @@ export interface DataAdapter {
     category_id: string;
     name: string;
     search_keywords?: string[];
+    is_remote_allowed?: boolean;
     is_featured: boolean;
     is_active: boolean;
     sort_order: number;

@@ -59,6 +59,13 @@ const WorkerDashboardPage = lazy(() =>
   import('./pages/WorkerDashboardPage').then((m) => ({ default: m.WorkerDashboardPage }))
 );
 
+const PrivacyPage = lazy(() =>
+  import('./pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage }))
+);
+const TermsPage = lazy(() =>
+  import('./pages/TermsPage').then((m) => ({ default: m.TermsPage }))
+);
+
 function PortalLoadingFallback() {
   return (
     <div
@@ -257,6 +264,22 @@ function AppShell() {
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/order" element={<OrderPage />} />
           <Route path="/my-orders" element={<MyOrdersPage />} />
+          <Route
+            path="/privacy"
+            element={
+              <Suspense fallback={<PortalLoadingFallback />}>
+                <PrivacyPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/terms"
+            element={
+              <Suspense fallback={<PortalLoadingFallback />}>
+                <TermsPage />
+              </Suspense>
+            }
+          />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

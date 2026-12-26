@@ -1,13 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
+  Award,
   Bell,
+  Briefcase,
+  CalendarClock,
   Camera,
   CheckCircle2,
   ClipboardList,
   Clock,
   Copy,
+  FileText,
   ImagePlus,
   KeyRound,
   Loader2,
@@ -15,14 +20,17 @@ import {
   LogOut,
   MapPin,
   MessageCircle,
+  MessageSquare,
   Phone,
   RefreshCw,
   Save,
+  Send,
   Share2,
   ShieldCheck,
   Sparkles,
   Star,
   Trash2,
+  UserX,
   Wallet,
   X,
   Zap,
@@ -35,21 +43,61 @@ import type { WorkerTabKey } from '../components/WorkerBottomNav';
 import { useWorkerShell } from '../context/worker-shell-context';
 import { dataAdapter } from '../services/dataService';
 import type {
+  CvMode,
+  CvStatement,
+  EmployeeAvailabilityStatus,
   PayoutMethod,
   Trade,
   TradeCategory,
+  WeeklyAvailability,
   WorkerDashboardData,
   WorkerNotification,
   WorkerStatusV2,
+  WorkScheduleType,
 } from '../types';
-import { MAX_WORKER_BIO_LENGTH } from '../utils/constants';
+import {
+  checkCvStatementForContactInfo,
+  checkProfileTextForContactInfo,
+} from '../utils/chatFilter';
+import { computeStoredWorkerNetPayout } from '../utils/commission';
+import {
+  MAX_ACTIVE_WORKER_WARNINGS_BEFORE_SUSPEND,
+  MAX_UPLOAD_FILE_BYTES,
+  MAX_WORKER_BIO_LENGTH,
+} from '../utils/constants';
 import { compressImageToBase64 } from '../utils/image';
 import { buildWhatsAppUrl } from '../utils/phone';
 import { registerWorkerPushNotifications } from '../utils/pushNotifications';
+import { getWorkerBadge } from '../utils/workerBadges';
+
+const OrderChatPanel = lazy(() =>
+  import('../components/OrderChatPanel').then((m) => ({ default: m.OrderChatPanel }))
+);
 
 const MAX_WORK_PHOTOS = 6;
 const MAX_BIO_LENGTH = MAX_WORKER_BIO_LENGTH;
-const VALID_TABS = new Set<WorkerTabKey>(['orders', 'payouts', 'profile', 'account']);
+const VALID_TABS = new Set<WorkerTabKey>(['orders', 'payouts', 'profile', 'notifications', 'account']);
+
+const WEEK_DAYS: ReadonlyArray<{ key: string; label: string }> = [
+  { key: 'sat', label: 'السبت' },
+  { key: 'sun', label: 'الأحد' },
+  { key: 'mon', label: 'الإثنين' },
+  { key: 'tue', label: 'الثلاثاء' },
+  { key: 'wed', label: 'الأربعاء' },
+  { key: 'thu', label: 'الخميس' },
+  { key: 'fri', label: 'الجمعة' },
+];
+
+const splitLines = (raw: string): string[] =>
+  raw
+    .split(/\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+const splitComma = (raw: string): string[] =>
+  raw
+    .split(/[،,\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 const STATUS_META: Record<
   WorkerStatusV2,
@@ -75,6 +123,10 @@ const STATUS_META: Record<
     label: 'موقوف',
     className: 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/35',
   },
+  inactive: {
+    label: 'خامل',
+    className: 'bg-zinc-500/15 text-zinc-700 dark:text-zinc-300 border-zinc-500/35',
+  },
 };
 
 const PAYOUT_METHOD_LABELS: Record<PayoutMethod, string> = {
@@ -85,9 +137,13 @@ const PAYOUT_METHOD_LABELS: Record<PayoutMethod, string> = {
 
 const ORDER_STATUS_AR: Record<string, string> = {
   new: 'جديد',
-  quoted: 'مسعّر',
+  awaiting_worker_quote: 'بانتظار تسعيرك',
+  worker_quoted: 'تم إرسال تسعيرتك',
+  quoted: 'معروض على العميل',
   payment_submitted: 'مراجعة الدفع',
-  confirmed: 'مؤكد — قيد التنفيذ',
+  confirmed: 'مؤكد — جاهز للتحرك',
+  on_the_way: 'في الطريق للموقع',
+  arrived: 'وصلت للموقع',
   pending_admin_review: 'بانتظار مراجعة عون',
   completed: 'مكتمل',
   cancelled: 'ملغي',
@@ -182,8 +238,45 @@ export function WorkerDashboardPage() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [compressingTarget, setCompressingTarget] = useState<'avatar' | 'work' | null>(null);
 
+  // v6.1: التسعير والاعتذار والدردشة
+  const [quoteDraft, setQuoteDraft] = useState<Record<string, { wage: string; schedule: string; declineReason: string }>>({});
+  const [openChatOrderId, setOpenChatOrderId] = useState<string | null>(null);
+  const [portfolioPdfBusy, setPortfolioPdfBusy] = useState(false);
+
+  // v6.1: جدول التوفر الأسبوعي وقبول الطوارئ
+  const [availDays, setAvailDays] = useState<string[]>(['sat', 'sun', 'mon', 'tue', 'wed', 'thu']);
+  const [availFrom, setAvailFrom] = useState('08:00');
+  const [availTo, setAvailTo] = useState('20:00');
+  const [acceptsEmergency, setAcceptsEmergency] = useState(false);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+
+  // v6.1: ملف الموظف الرسمي (B2B)
+  const [empJobTitle, setEmpJobTitle] = useState('');
+  const [empSpecialization, setEmpSpecialization] = useState('');
+  const [empEduDegree, setEmpEduDegree] = useState('');
+  const [empEduInstitution, setEmpEduInstitution] = useState('');
+  const [empExpectedSalary, setEmpExpectedSalary] = useState('');
+  const [empScheduleType, setEmpScheduleType] = useState<WorkScheduleType>('full_time');
+  const [empSkillsText, setEmpSkillsText] = useState('');
+  const [empCvMode, setEmpCvMode] = useState<CvMode>('pdf');
+  const [empCvSummary, setEmpCvSummary] = useState('');
+  const [empCvExperiences, setEmpCvExperiences] = useState('');
+  const [empCvCourses, setEmpCvCourses] = useState('');
+  const [empCvLanguages, setEmpCvLanguages] = useState('');
+  const [empCvPath, setEmpCvPath] = useState<string | null>(null);
+  const [empCertPaths, setEmpCertPaths] = useState<string[]>([]);
+  const [savingEmpProfile, setSavingEmpProfile] = useState(false);
+
+  // v6.1: طلب حذف الحساب داخل تبويب «حسابي»
+  const [delReason, setDelReason] = useState('');
+  const [delBusy, setDelBusy] = useState(false);
+  const [delDoneMsg, setDelDoneMsg] = useState('');
+
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const workInputRef = useRef<HTMLInputElement | null>(null);
+  const portfolioPdfInputRef = useRef<HTMLInputElement | null>(null);
+  const empCvInputRef = useRef<HTMLInputElement | null>(null);
+  const empCertInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadProfileMediaUrls = useCallback(
     async (avatarPath: string | null, workPaths: string[]) => {
@@ -217,6 +310,39 @@ export function WorkerDashboardPage() {
       setPendingWorkPhotos([]);
       setPendingAvatarDataUrl(null);
       setAvatarRemoved(false);
+      // hydrate v6.1 schedule
+      const wa = data.worker.weekly_availability;
+      if (wa && typeof wa === 'object') {
+        const enabledDays = Object.entries(wa)
+          .filter(([, cfg]) => cfg?.enabled)
+          .map(([key]) => key);
+        if (enabledDays.length > 0) setAvailDays(enabledDays);
+        const firstCfg = Object.values(wa).find((cfg) => cfg?.from || cfg?.to);
+        if (firstCfg?.from) setAvailFrom(firstCfg.from);
+        if (firstCfg?.to) setAvailTo(firstCfg.to);
+      }
+      setAcceptsEmergency(Boolean(data.worker.accepts_emergency));
+      // hydrate employee fields
+      setEmpJobTitle(data.worker.job_title ?? '');
+      setEmpSpecialization(data.worker.specialization ?? '');
+      setEmpEduDegree(data.worker.education_degree ?? '');
+      setEmpEduInstitution(data.worker.education_institution ?? '');
+      setEmpExpectedSalary(
+        data.worker.expected_salary !== null && data.worker.expected_salary !== undefined
+          ? String(data.worker.expected_salary)
+          : ''
+      );
+      setEmpScheduleType(data.worker.work_schedule_type ?? 'full_time');
+      setEmpSkillsText((data.worker.employee_skills ?? []).join('، '));
+      setEmpCvMode(
+        data.worker.cv_mode ?? (data.worker.cv_path ? 'pdf' : data.worker.cv_statement ? 'form' : 'pdf')
+      );
+      setEmpCvSummary(data.worker.cv_statement?.summary ?? '');
+      setEmpCvExperiences((data.worker.cv_statement?.work_experiences ?? []).join('\n'));
+      setEmpCvCourses((data.worker.cv_statement?.courses ?? []).join('\n'));
+      setEmpCvLanguages((data.worker.cv_statement?.languages ?? []).join('، '));
+      setEmpCvPath(data.worker.cv_path ?? null);
+      setEmpCertPaths(data.worker.certificate_paths ?? []);
       setUnreadCount(data.notifications.filter((n) => !n.is_read).length);
       if (adminMode) {
         setPreviewMeta({
@@ -224,6 +350,7 @@ export function WorkerDashboardPage() {
           fullName: data.worker.full_name,
           status: data.worker.status,
           hasAuthAccount: Boolean(data.worker.has_auth_account ?? data.worker.auth_user_id),
+          isEmployee: data.worker.worker_category === 'employee',
         });
       }
       void loadProfileMediaUrls(data.worker.avatar_path, data.worker.work_photo_paths);
@@ -340,15 +467,16 @@ export function WorkerDashboardPage() {
     const orders = dashboard?.orders ?? [];
     const eligible = orders.filter(
       (o) =>
+        o.order_type !== 'employee' &&
         o.worker_wage !== null &&
         (o.status === 'completed' || o.status === 'pending_admin_review')
     );
     const pendingTotal = eligible
       .filter((o) => o.worker_payout_status === 'unpaid')
-      .reduce((acc, o) => acc + (o.worker_wage ?? 0), 0);
+      .reduce((acc, o) => acc + computeStoredWorkerNetPayout(o).netPayout, 0);
     const paidTotal = eligible
       .filter((o) => o.worker_payout_status === 'paid')
-      .reduce((acc, o) => acc + (o.worker_wage ?? 0), 0);
+      .reduce((acc, o) => acc + computeStoredWorkerNetPayout(o).netPayout, 0);
     return { eligible, pendingTotal, paidTotal };
   }, [dashboard?.orders]);
 
@@ -577,6 +705,16 @@ export function WorkerDashboardPage() {
       });
       return;
     }
+    if (editingBio.trim()) {
+      const bioCheck = checkProfileTextForContactInfo(editingBio);
+      if (bioCheck.blocked) {
+        setFeedbackMsg({
+          type: 'err',
+          text: bioCheck.reason || 'يُمنع كتابة بيانات تواصل داخل النبذة المهنية.',
+        });
+        return;
+      }
+    }
 
     setSavingProfile(true);
     setFeedbackMsg(null);
@@ -780,6 +918,305 @@ export function WorkerDashboardPage() {
     navigate('/worker/login', { replace: true });
   };
 
+  // ==================== v6.1 Handlers ====================
+  const handleSubmitQuote = async (orderId: string) => {
+    const draft = quoteDraft[orderId] ?? { wage: '', schedule: '', declineReason: '' };
+    const wageNum = Number(draft.wage);
+    if (!Number.isFinite(wageNum) || wageNum <= 0) {
+      setFeedbackMsg({ type: 'err', text: 'يرجى إدخال السعر المقترح بشكل صحيح.' });
+      return;
+    }
+    setBusyMessage(`quote-${orderId}`);
+    setFeedbackMsg(null);
+    try {
+      await dataAdapter.workerSubmitQuote(orderId, wageNum, draft.schedule.trim() || null);
+      setFeedbackMsg({ type: 'ok', text: 'تم إرسال تسعيرتك وموعدك لإدارة عون للمراجعة والاعتماد.' });
+      await refreshDashboard();
+    } catch (err) {
+      setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر إرسال التسعيرة.' });
+    } finally {
+      setBusyMessage('');
+    }
+  };
+
+  const handleDeclineQuote = async (orderId: string) => {
+    const draft = quoteDraft[orderId] ?? { wage: '', schedule: '', declineReason: '' };
+    setBusyMessage(`decline-${orderId}`);
+    setFeedbackMsg(null);
+    try {
+      await dataAdapter.workerDeclineQuote(orderId, draft.declineReason.trim() || null);
+      setFeedbackMsg({ type: 'ok', text: 'تم تسجيل اعتذارك عن تسعير هذا الطلب.' });
+      await refreshDashboard();
+    } catch (err) {
+      setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر الاعتذار عن الطلب.' });
+    } finally {
+      setBusyMessage('');
+    }
+  };
+
+  const handleAdvanceStep = async (
+    orderId: string,
+    nextStep: 'on_the_way' | 'arrived' | 'pending_admin_review'
+  ) => {
+    setBusyMessage(`step-${orderId}`);
+    setFeedbackMsg(null);
+    try {
+      if (isAdminPreview) {
+        await dataAdapter.adminUpdateOrder(orderId, {
+          status: nextStep,
+          ...(nextStep === 'pending_admin_review'
+            ? { worker_marked_done_at: new Date().toISOString() }
+            : {}),
+        });
+      } else {
+        await dataAdapter.workerAdvanceOrderStep(orderId, nextStep);
+      }
+      setFeedbackMsg({
+        type: 'ok',
+        text:
+          nextStep === 'on_the_way'
+            ? 'تم تحديث الحالة: في الطريق للموقع.'
+            : nextStep === 'arrived'
+              ? 'تم تحديث الحالة: وصلت للموقع.'
+              : 'تم إرسال إشعار الإنجاز لإدارة عون لمراجعة الطلب وتحويل مستحقاتك.',
+      });
+      await refreshDashboard();
+    } catch (err) {
+      setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر تحديث الخطوة.' });
+    } finally {
+      setBusyMessage('');
+    }
+  };
+
+  const handleRequestReactivation = async () => {
+    setBusyMessage('reactivate');
+    setFeedbackMsg(null);
+    try {
+      await dataAdapter.workerRequestReactivation();
+      setFeedbackMsg({
+        type: 'ok',
+        text: 'تم إرسال طلب إعادة التفعيل لإدارة عون بنجاح.',
+      });
+      await refreshDashboard();
+    } catch (err) {
+      setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر إرسال الطلب.' });
+    } finally {
+      setBusyMessage('');
+    }
+  };
+
+  const handleSaveSchedule = async () => {
+    if (!dashboard) return;
+    setSavingSchedule(true);
+    setFeedbackMsg(null);
+    const weekly: WeeklyAvailability = WEEK_DAYS.reduce<WeeklyAvailability>((acc, day) => {
+      acc[day.key] = {
+        enabled: availDays.includes(day.key),
+        from: availFrom,
+        to: availTo,
+      };
+      return acc;
+    }, {});
+    try {
+      if (isAdminPreview) {
+        await dataAdapter.adminUpdateWorkerProfile(dashboard.worker.id, {
+          weekly_availability: weekly,
+          accepts_emergency: acceptsEmergency,
+          profile_update_needs_review: false,
+        });
+      } else {
+        await dataAdapter.workerUpdateAvailabilitySchedule(weekly, acceptsEmergency);
+      }
+      setFeedbackMsg({ type: 'ok', text: 'تم حفظ جدول التوفر الأسبوعي وحالة قبول الطوارئ.' });
+      await refreshDashboard();
+    } catch (err) {
+      setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر حفظ الجدول.' });
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const handleUploadPortfolioPdf = async (file: File | undefined) => {
+    if (!file || !dashboard) return;
+    if (file.size > MAX_UPLOAD_FILE_BYTES) {
+      setFeedbackMsg({ type: 'err', text: 'حجم الملف يجب ألا يتجاوز 5 ميجابايت.' });
+      return;
+    }
+    setPortfolioPdfBusy(true);
+    setFeedbackMsg(null);
+    try {
+      const path = await dataAdapter.uploadWorkerPortfolioPdf(file);
+      const nextPaths = [...(dashboard.worker.portfolio_pdf_paths ?? []), path].slice(0, 3);
+      if (isAdminPreview) {
+        await dataAdapter.adminUpdateWorkerProfile(dashboard.worker.id, {
+          portfolio_pdf_paths: nextPaths,
+          profile_update_needs_review: false,
+        });
+      } else {
+        await dataAdapter.updateWorkerOwnProfile({ portfolio_pdf_paths: nextPaths });
+      }
+      setFeedbackMsg({ type: 'ok', text: 'تم رفع ملف الأعمال PDF الخاص بنجاح.' });
+      await refreshDashboard();
+    } catch (err) {
+      setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر رفع ملف PDF.' });
+    } finally {
+      setPortfolioPdfBusy(false);
+      if (portfolioPdfInputRef.current) portfolioPdfInputRef.current.value = '';
+    }
+  };
+
+  const handleToggleEmployeeAvailability = async (next: EmployeeAvailabilityStatus) => {
+    if (!dashboard) return;
+    setBusyMessage('emp-avail');
+    setFeedbackMsg(null);
+    try {
+      if (isAdminPreview) {
+        await dataAdapter.adminUpdateWorkerProfile(dashboard.worker.id, {
+          employee_availability_status: next,
+          profile_update_needs_review: false,
+        });
+      } else {
+        await dataAdapter.workerUpdateEmployeeAvailability(next);
+      }
+      setFeedbackMsg({
+        type: 'ok',
+        text: next === 'hired' ? 'تم تحديث حالتك إلى: تم توظيفي.' : 'تم تحديث حالتك إلى: متاح للتوظيف.',
+      });
+      await refreshDashboard();
+    } catch (err) {
+      setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر تحديث الحالة.' });
+    } finally {
+      setBusyMessage('');
+    }
+  };
+
+  const handleUploadEmployeeCv = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > MAX_UPLOAD_FILE_BYTES) {
+      setFeedbackMsg({ type: 'err', text: 'حجم ملف PDF يجب ألا يتجاوز 5 ميجابايت.' });
+      return;
+    }
+    setSavingEmpProfile(true);
+    setFeedbackMsg(null);
+    try {
+      const path = await dataAdapter.uploadWorkerCv(file);
+      setEmpCvPath(path);
+      if (empCvMode === 'form') setEmpCvMode('both');
+      setFeedbackMsg({ type: 'ok', text: 'تم رفع ملف CV (PDF) — اضغط «حفظ السيرة الذاتية» لاعتماده.' });
+    } catch (err) {
+      setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر رفع ملف CV.' });
+    } finally {
+      setSavingEmpProfile(false);
+      if (empCvInputRef.current) empCvInputRef.current.value = '';
+    }
+  };
+
+  const handleUploadEmployeeCert = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > MAX_UPLOAD_FILE_BYTES) {
+      setFeedbackMsg({ type: 'err', text: 'حجم الملف يجب ألا يتجاوز 5 ميجابايت.' });
+      return;
+    }
+    setSavingEmpProfile(true);
+    setFeedbackMsg(null);
+    try {
+      const path = await dataAdapter.uploadWorkerCertificate(file);
+      setEmpCertPaths((prev) => [...prev, path].slice(0, 4));
+      setFeedbackMsg({ type: 'ok', text: 'تم رفع الشهادة — اضغط «حفظ السيرة الذاتية» لاعتمادها.' });
+    } catch (err) {
+      setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر رفع الشهادة.' });
+    } finally {
+      setSavingEmpProfile(false);
+      if (empCertInputRef.current) empCertInputRef.current.value = '';
+    }
+  };
+
+  const handleSaveEmployeeProfile = async () => {
+    if (!dashboard) return;
+    const statement: CvStatement | null =
+      empCvMode === 'form' || empCvMode === 'both'
+        ? {
+            summary: empCvSummary.trim(),
+            work_experiences: splitLines(empCvExperiences),
+            courses: splitLines(empCvCourses),
+            languages: splitComma(empCvLanguages),
+          }
+        : null;
+
+    if (statement) {
+      const check = checkCvStatementForContactInfo(statement);
+      if (check.blocked) {
+        setFeedbackMsg({
+          type: 'err',
+          text: check.reason || 'يُمنع كتابة أرقام أو إيميلات أو روابط داخل البيان الرقمي.',
+        });
+        return;
+      }
+    }
+
+    setSavingEmpProfile(true);
+    setFeedbackMsg(null);
+    try {
+      const salaryNum = empExpectedSalary.trim() ? Number(empExpectedSalary) : null;
+      if (isAdminPreview) {
+        await dataAdapter.adminUpdateWorkerProfile(dashboard.worker.id, {
+          cv_path: empCvPath,
+          cv_mode: empCvMode,
+          cv_statement: statement,
+          certificate_paths: empCertPaths,
+          profile_update_needs_review: false,
+        });
+      } else {
+        await dataAdapter.workerUpdateEmployeeProfile({
+          job_title: empJobTitle.trim() || null,
+          specialization: empSpecialization.trim() || null,
+          education_degree: empEduDegree.trim() || null,
+          education_institution: empEduInstitution.trim() || null,
+          expected_salary:
+            salaryNum !== null && Number.isFinite(salaryNum) && salaryNum >= 0 ? salaryNum : null,
+          work_schedule_type: empScheduleType,
+          employee_skills: splitComma(empSkillsText),
+          cv_mode: empCvMode,
+          cv_statement: statement,
+          cv_path: empCvPath,
+          certificate_paths: empCertPaths,
+        });
+      }
+      setFeedbackMsg({ type: 'ok', text: 'تم حفظ بياناتك وسيرتك الذاتية بنجاح.' });
+      await refreshDashboard();
+    } catch (err) {
+      setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر حفظ السيرة الذاتية.' });
+    } finally {
+      setSavingEmpProfile(false);
+    }
+  };
+
+  const handleSubmitDeletionRequest = async () => {
+    if (!dashboard) return;
+    setDelBusy(true);
+    setDelDoneMsg('');
+    setFeedbackMsg(null);
+    try {
+      const res = await dataAdapter.submitAccountDeletionRequest({
+        requester_type: 'worker',
+        worker_id: dashboard.worker.id,
+        full_name: dashboard.worker.full_name,
+        phone: dashboard.worker.phone ?? '',
+        reason: delReason.trim() || null,
+      });
+      setDelReason('');
+      setDelDoneMsg(
+        `تم إرسال طلب حذف الحساب بنجاح (حالة: قيد الانتظار).${
+          res.has_open_orders_snapshot ? ' توجد طلبات مفتوحة يجب إنهاؤها أولاً.' : ''
+        }${res.has_unpaid_balance_snapshot ? ' توجد مستحقات معلّقة يجب تصفيتها أولاً.' : ''}`
+      );
+    } catch (err) {
+      setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر إرسال طلب حذف الحساب.' });
+    } finally {
+      setDelBusy(false);
+    }
+  };
+
   if (!authChecked) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-10">
@@ -835,7 +1272,19 @@ export function WorkerDashboardPage() {
     );
   }
 
-  const { worker, orders, notifications } = dashboard;
+  const { worker, orders, notifications, warnings = [] } = dashboard;
+  const isEmployee = worker.worker_category === 'employee';
+  const effectiveTab: WorkerTabKey =
+    isEmployee && (activeTab === 'orders' || activeTab === 'payouts') ? 'profile' : activeTab;
+  const isReadOnly = Boolean(worker.is_read_only_mode);
+  const badgeInfo = getWorkerBadge({
+    status: worker.status,
+    completedOrdersCount: worker.completed_orders_count,
+    avgRating: worker.avg_rating,
+  });
+  const activeWarnings = warnings.filter((w) => w.is_active);
+  const awaitingQuoteOrders = orders.filter((o) => o.status === 'awaiting_worker_quote');
+  const activeAndHistoryOrders = orders.filter((o) => o.status !== 'awaiting_worker_quote');
   const workerGender = worker.gender === 'female' ? 'female' : 'male';
   const statusInfo = STATUS_META[worker.status];
   const supportWhatsAppUrl = buildWhatsAppUrl(
@@ -876,10 +1325,67 @@ export function WorkerDashboardPage() {
         </div>
       )}
 
+      {/* شريط وضع القراءة فقط عند التحويل العكسي */}
+      {isReadOnly && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/12 p-3.5 text-xs font-bold leading-6 text-amber-800 dark:text-amber-200">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            حسابك حالياً في <strong>وضع القراءة فقط</strong> (تم تحويله إلى بدون لوحة تحكم). يمكنك استعراض بياناتك وسجلاتك السابقة فقط — التواصل والتسعير يتم هاتفياً عبر فريق «عون».
+          </span>
+        </div>
+      )}
+
+      {/* شريط الخمول (inactive) مع زر طلب إعادة التفعيل */}
+      {worker.status === 'inactive' && (
+        <div className="space-y-2.5 rounded-2xl border border-zinc-500/40 bg-zinc-500/12 p-3.5 text-xs font-bold leading-6 text-[var(--text-primary)]">
+          <p>
+            حسابك في حالة <strong>خامل (inactive)</strong> بسبب عدم الرد على المحاولات السابقة. يمكنك إرسال طلب إعادة تفعيل عند استعدادك لاستقبال الطلبات.
+          </p>
+          {worker.reactivation_requested_at ? (
+            <p className="text-[11px] font-black text-sky-700 dark:text-sky-300">
+              تم إرسال طلب إعادة التفعيل بتاريخ{' '}
+              {new Date(worker.reactivation_requested_at).toLocaleDateString('ar-YE')} — بانتظار موافقة الإدارة.
+            </p>
+          ) : (
+            <button
+              type="button"
+              disabled={busyMessage === 'reactivate' || isReadOnly}
+              onClick={() => void handleRequestReactivation()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {busyMessage === 'reactivate' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              <span>أنا متاح مجدداً — طلب تفعيل</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* شريط الإنذارات الدائمة (X/3) للحرفي */}
+      {!isEmployee && ((worker.warnings_count ?? activeWarnings.length) > 0) && (
+        <div className="space-y-2 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 font-black text-rose-700 dark:text-rose-300">
+            <span className="inline-flex items-center gap-1.5">
+              <AlertTriangle className="h-4 w-4" />
+              <span>
+                الإنذارات النشطة: {worker.warnings_count ?? activeWarnings.length}/
+                {MAX_ACTIVE_WORKER_WARNINGS_BEFORE_SUSPEND}
+              </span>
+            </span>
+            <span className="text-[10px] font-bold">دائمة حتى تحلّها الإدارة يدوياً</span>
+          </div>
+          {activeWarnings.slice(0, 3).map((warn) => (
+            <p key={warn.id} className="rounded-xl bg-[var(--surface-card)] px-3 py-1.5 text-[11px] font-bold text-[var(--text-primary)]">
+              • {warn.reason}
+              {warn.deduction_amount > 0 ? ` (خصم: ${formatYer(warn.deduction_amount)})` : ''}
+            </p>
+          ))}
+        </div>
+      )}
+
       {/* ==================================================================
-          التبويب 1: مهامي
+          التبويب 1: مهامي (للحرفي اليومي فقط)
           ================================================================== */}
-      {activeTab === 'orders' && (
+      {effectiveTab === 'orders' && !isEmployee && (
         <section className="min-w-0 space-y-4">
           {/* شريط الإحصاءات الأحمر المقسّم + زر التوفر اليومي */}
           <div className="card-3d card-3d-primary min-w-0 overflow-hidden rounded-3xl bg-[var(--brand-primary)] text-white">
@@ -902,9 +1408,17 @@ export function WorkerDashboardPage() {
                   <h1 className="truncate text-base font-black text-white sm:text-lg">
                     {worker.full_name}
                   </h1>
-                  <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-black text-white">
-                    {statusInfo.label}
-                  </span>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-black text-white">
+                      {statusInfo.label}
+                    </span>
+                    {badgeInfo && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-300/25 px-2 py-0.5 text-[10px] font-black text-amber-100">
+                        <Award className="h-3 w-3" />
+                        <span>{badgeInfo.label}</span>
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
               <span className="shrink-0 rounded-xl bg-black/15 px-2.5 py-1 text-[10px] font-bold text-white/95">
@@ -989,7 +1503,116 @@ export function WorkerDashboardPage() {
             معرفة الموقع الدقيق للعميل والتنسيق يتم عن طريق فريق عون فقط لحماية خصوصية الطرفين.
           </p>
 
-          {orders.length === 0 ? (
+          {/* قسم «بانتظار تسعيرك» */}
+          {awaitingQuoteOrders.length > 0 && (
+            <div className="space-y-3">
+              <h2 className="flex items-center gap-1.5 text-sm font-black text-violet-700 dark:text-violet-300">
+                <Sparkles className="h-4 w-4" />
+                <span>طلبات بانتظار تسعيرك ({awaitingQuoteOrders.length})</span>
+              </h2>
+              {awaitingQuoteOrders.map((order) => {
+                const draft = quoteDraft[order.id] ?? { wage: '', schedule: '', declineReason: '' };
+                return (
+                  <article
+                    key={order.id}
+                    className="space-y-3 rounded-3xl border border-violet-500/40 bg-violet-500/8 p-4 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span dir="ltr" className="rounded-lg bg-violet-600 px-2 py-0.5 font-black text-white">
+                        {order.order_code}
+                      </span>
+                      {order.is_emergency && (
+                        <span className="rounded-full bg-[var(--brand-emergency)] px-2 py-0.5 text-[10px] font-black text-white">
+                          طوارئ 24 ساعة
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-black text-[var(--text-primary)]">{order.service_name}</h3>
+                      <p className="mt-0.5 text-[var(--text-secondary)]">
+                        {order.general_area} • {order.preferred_time}
+                      </p>
+                      {order.details && (
+                        <p className="mt-2 rounded-xl bg-[var(--surface-card)] p-2.5 leading-5 text-[var(--text-primary)]">
+                          {order.details}
+                        </p>
+                      )}
+                      {order.customer_budget_estimate !== null && order.customer_budget_estimate !== undefined && (
+                        <p className="mt-1.5 font-black text-emerald-700 dark:text-emerald-300">
+                          الميزانية التقريبية للعميل: {formatYer(order.customer_budget_estimate)}
+                        </p>
+                      )}
+                    </div>
+
+                    {!isReadOnly && (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <input
+                            type="number"
+                            min={0}
+                            value={draft.wage}
+                            onChange={(e) =>
+                              setQuoteDraft((p) => ({
+                                ...p,
+                                [order.id]: { ...draft, wage: e.target.value },
+                              }))
+                            }
+                            placeholder="سعرك المطلوب (ر.ي)"
+                            className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 font-black outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={draft.schedule}
+                            onChange={(e) =>
+                              setQuoteDraft((p) => ({
+                                ...p,
+                                [order.id]: { ...draft, schedule: e.target.value },
+                              }))
+                            }
+                            placeholder="الموعد المقترح (مثال: غداً 9 ص)"
+                            className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 outline-none"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          value={draft.declineReason}
+                          onChange={(e) =>
+                            setQuoteDraft((p) => ({
+                              ...p,
+                              [order.id]: { ...draft, declineReason: e.target.value },
+                            }))
+                          }
+                          placeholder="سبب الاعتذار (اختياري في حال الاعتذار)"
+                          className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 outline-none"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={busyMessage === `quote-${order.id}`}
+                            onClick={() => void handleSubmitQuote(order.id)}
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2.5 font-black text-white hover:bg-violet-700 disabled:opacity-50"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            <span>إرسال السعر والموعد</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyMessage === `decline-${order.id}`}
+                            onClick={() => void handleDeclineQuote(order.id)}
+                            className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 font-black text-rose-700 dark:text-rose-300"
+                          >
+                            اعتذار
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {activeAndHistoryOrders.length === 0 ? (
             <div className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-8 text-center shadow-[var(--shadow-card)]">
               <p className="text-sm font-black text-[var(--text-primary)]">
                 لا توجد مهام مسندة إليك حالياً
@@ -1002,74 +1625,169 @@ export function WorkerDashboardPage() {
             </div>
           ) : (
             <div className="space-y-3">
-              {orders.map((order, idx) => (
-                <article
-                  key={order.id}
-                  style={{ '--stagger-i': Math.min(idx, 8) } as CSSProperties}
-                  className="stagger-item card-3d min-w-0 space-y-3 overflow-hidden rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          dir="ltr"
-                          className="rounded-lg bg-[var(--brand-primary-soft)] px-2 py-0.5 text-xs font-black text-[var(--brand-primary)] dark:text-[var(--brand-accent)]"
-                        >
-                          {order.order_code}
-                        </span>
-                        {order.is_emergency && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--brand-emergency)] px-2 py-0.5 text-[10px] font-black text-white">
-                            <Zap className="h-3 w-3 fill-white" />
-                            <span>طوارئ 24 ساعة</span>
+              {activeAndHistoryOrders.map((order, idx) => {
+                const netCalc = computeStoredWorkerNetPayout(order);
+                const canShowGps =
+                  Boolean(order.show_gps_to_worker) &&
+                  order.customer_lat != null &&
+                  order.customer_lng != null &&
+                  (order.status === 'confirmed' ||
+                    order.status === 'on_the_way' ||
+                    order.status === 'arrived');
+                const canChat =
+                  order.order_type !== 'employee' &&
+                  (order.status === 'confirmed' ||
+                    order.status === 'on_the_way' ||
+                    order.status === 'arrived' ||
+                    order.status === 'pending_admin_review' ||
+                    order.status === 'completed' ||
+                    order.status === 'cancelled');
+                const chatOpen = openChatOrderId === order.id;
+                const chatReadOnly =
+                  isReadOnly || order.status === 'completed' || order.status === 'cancelled';
+
+                return (
+                  <article
+                    key={order.id}
+                    style={{ '--stagger-i': Math.min(idx, 8) } as CSSProperties}
+                    className="stagger-item card-3d min-w-0 space-y-3 overflow-hidden rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            dir="ltr"
+                            className="rounded-lg bg-[var(--brand-primary-soft)] px-2 py-0.5 text-xs font-black text-[var(--brand-primary)] dark:text-[var(--brand-accent)]"
+                          >
+                            {order.order_code}
                           </span>
-                        )}
+                          {order.is_emergency && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--brand-emergency)] px-2 py-0.5 text-[10px] font-black text-white">
+                              <Zap className="h-3 w-3 fill-white" />
+                              <span>طوارئ 24 ساعة</span>
+                            </span>
+                          )}
+                        </div>
+                        <h2 className="mt-1.5 break-words text-sm font-black text-[var(--text-primary)]">
+                          {order.service_name}
+                        </h2>
                       </div>
-                      <h2 className="mt-1.5 break-words text-sm font-black text-[var(--text-primary)]">
-                        {order.service_name}
-                      </h2>
+
+                      <span className="max-w-full shrink-0 break-words rounded-full border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2.5 py-1 text-[10px] font-extrabold text-[var(--text-primary)]">
+                        {ORDER_STATUS_AR[order.status] ?? order.status}
+                      </span>
                     </div>
 
-                    <span className="max-w-full shrink-0 break-words rounded-full border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2.5 py-1 text-[10px] font-extrabold text-[var(--text-primary)]">
-                      {ORDER_STATUS_AR[order.status] ?? order.status}
-                    </span>
-                  </div>
+                    <div className="grid grid-cols-1 gap-2 rounded-2xl bg-[var(--surface-bg)] p-3 text-xs sm:grid-cols-2">
+                      <p className="flex min-w-0 items-start gap-1.5 font-semibold text-[var(--text-primary)]">
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-accent)]" />
+                        <span className="min-w-0 break-words">{order.general_area}</span>
+                      </p>
+                      <p className="flex min-w-0 items-start gap-1.5 font-semibold text-[var(--text-primary)]">
+                        <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-accent)]" />
+                        <span className="min-w-0 break-words">{order.scheduled_at_note || order.preferred_time}</span>
+                      </p>
+                    </div>
 
-                  <div className="grid grid-cols-1 gap-2 rounded-2xl bg-[var(--surface-bg)] p-3 text-xs sm:grid-cols-2">
-                    <p className="flex min-w-0 items-start gap-1.5 font-semibold text-[var(--text-primary)]">
-                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-accent)]" />
-                      <span className="min-w-0 break-words">{order.general_area}</span>
-                    </p>
-                    <p className="flex min-w-0 items-start gap-1.5 font-semibold text-[var(--text-primary)]">
-                      <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-accent)]" />
-                      <span className="min-w-0 break-words">{order.scheduled_at_note || order.preferred_time}</span>
-                    </p>
-                  </div>
-
-                  {/* أجر مقدّم الخدمة المتفق عليه فقط — بلا عمولة وبلا رقم أو موقع العميل الدقيق */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--brand-accent)]/30 bg-[var(--brand-accent-soft)] px-3.5 py-2.5">
-                    <span className="text-xs font-bold text-[var(--text-primary)]">
-                      أجرتك الصافية المتفق عليها
-                    </span>
-                    <strong className="text-sm font-black text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
-                      {formatYer(order.worker_wage)}
-                    </strong>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    {order.status === 'confirmed' && (
-                      <button
-                        type="button"
-                        onClick={() => void handleMarkOrderDone(order.id)}
-                        disabled={busyMessage === order.id}
-                        className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-xs font-black text-white transition hover:bg-emerald-700 disabled:opacity-60"
+                    {canShowGps && (
+                      <a
+                        href={`https://maps.google.com/?q=${order.customer_lat},${order.customer_lng}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-sky-500/40 bg-sky-500/12 px-4 py-2.5 text-xs font-black text-sky-700 dark:text-sky-300"
                       >
-                        {busyMessage === order.id ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <CheckCircle2 className="h-4 w-4" />
+                        <MapPin className="h-4 w-4" />
+                        <span>فتح موقع العميل على الخريطة (مفعّل من إدارة عون)</span>
+                      </a>
+                    )}
+
+                    {/* الصافي المتوقع فقط */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--brand-accent)]/30 bg-[var(--brand-accent-soft)] px-3.5 py-2.5">
+                      <span className="text-xs font-bold text-[var(--text-primary)]">
+                        أجرتك الصافية المتوقعة
+                      </span>
+                      <strong className="text-sm font-black text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                        {formatYer(order.worker_wage !== null ? netCalc.netPayout : null)}
+                      </strong>
+                    </div>
+
+                    {/* أزرار الخطوات الأربع */}
+                    {!isReadOnly && (
+                      <div className="flex flex-wrap gap-2">
+                        {order.status === 'confirmed' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleAdvanceStep(order.id, 'on_the_way')}
+                            disabled={busyMessage === `step-${order.id}`}
+                            className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-cyan-600 px-4 py-3 text-xs font-black text-white hover:bg-cyan-700 disabled:opacity-60"
+                          >
+                            <span>في الطريق للموقع</span>
+                          </button>
                         )}
-                        <span>تم إنجاز الطلب — يرجى مراجعة وتحويل المبلغ</span>
-                      </button>
+                        {order.status === 'on_the_way' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleAdvanceStep(order.id, 'arrived')}
+                            disabled={busyMessage === `step-${order.id}`}
+                            className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-teal-600 px-4 py-3 text-xs font-black text-white hover:bg-teal-700 disabled:opacity-60"
+                          >
+                            <span>وصلت إلى الموقع</span>
+                          </button>
+                        )}
+                        {order.status === 'arrived' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleMarkOrderDone(order.id)}
+                            disabled={busyMessage === order.id}
+                            className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-xs font-black text-white hover:bg-emerald-700 disabled:opacity-60"
+                          >
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span>تم إنجاز الطلب — يرجى مراجعة وتحويل المبلغ</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* الدردشة النصية المفلترة (محمّلة كسولاً) */}
+                    {canChat && (
+                      <div className="space-y-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setOpenChatOrderId(chatOpen ? null : order.id)}
+                          className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-[var(--brand-primary)]/35 bg-[var(--brand-primary-soft)] px-4 py-2 text-xs font-black text-[var(--brand-primary)] dark:text-[var(--brand-accent)]"
+                        >
+                          <MessageSquare className="h-4 w-4" />
+                          <span>
+                            {chatOpen
+                              ? 'إخفاء المحادثة النصية'
+                              : chatReadOnly
+                                ? 'عرض سجل المحادثة (قراءة فقط)'
+                                : 'المحادثة النصية مع العميل'}
+                          </span>
+                          {(order.unread_messages_count ?? 0) > 0 && !chatOpen && (
+                            <span className="rounded-full bg-[var(--brand-emergency)] px-2 py-0.5 text-[10px] font-black text-white">
+                              {order.unread_messages_count}
+                            </span>
+                          )}
+                        </button>
+                        {chatOpen && (
+                          <Suspense
+                            fallback={
+                              <div className="flex items-center justify-center rounded-2xl bg-[var(--surface-bg)] p-4 text-xs font-bold text-[var(--text-secondary)]">
+                                <Loader2 className="ml-2 h-4 w-4 animate-spin" />
+                                <span>جاري تحميل المحادثة...</span>
+                              </div>
+                            }
+                          >
+                            <OrderChatPanel
+                              role="worker"
+                              orderId={order.id}
+                              readOnly={chatReadOnly}
+                              readOnlyMessage="هذه المحادثة للعرض فقط."
+                            />
+                          </Suspense>
+                        )}
+                      </div>
                     )}
 
                     {isAdminPreview && (
@@ -1082,18 +1800,18 @@ export function WorkerDashboardPage() {
                         <span>إدارة الطلب من اللوحة</span>
                       </button>
                     )}
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
       )}
 
       {/* ==================================================================
-          التبويب 2: مستحقاتي
+          التبويب 2: مستحقاتي (للحرفي اليومي فقط)
           ================================================================== */}
-      {activeTab === 'payouts' && (
+      {effectiveTab === 'payouts' && !isEmployee && (
         <section className="min-w-0 space-y-4">
           <div>
             <h1 className="text-lg font-black text-[var(--text-primary)] sm:text-xl">
@@ -1159,8 +1877,27 @@ export function WorkerDashboardPage() {
                     </span>
                   </div>
                   <p className="font-black text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
-                    الأجر: {formatYer(item.worker_wage)}
+                    صافي المستحق: {formatYer(computeStoredWorkerNetPayout(item).netPayout)}
                   </p>
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-bold text-[var(--text-secondary)]">
+                    <span>الأجر الأساسي: {formatYer(item.worker_wage)}</span>
+                    {(item.worker_commission_snapshot ?? 0) > 0 && (
+                      <span>عمولة بدون لوحة: −{formatYer(item.worker_commission_snapshot)}</span>
+                    )}
+                    {(item.emergency_speed_bonus ?? 0) > 0 && (
+                      <span className="text-emerald-700 dark:text-emerald-300">
+                        مكافأة سرعة طوارئ: +{formatYer(item.emergency_speed_bonus)}
+                      </span>
+                    )}
+                    {(item.warning_deduction_amount ?? 0) > 0 && (
+                      <span className="text-rose-600 dark:text-rose-400">
+                        خصم إنذار: −{formatYer(item.warning_deduction_amount)}
+                      </span>
+                    )}
+                    {(item.transfer_fee_amount ?? 0) > 0 && (
+                      <span>رسوم حوالة: −{formatYer(item.transfer_fee_amount)}</span>
+                    )}
+                  </div>
                   {item.payout_method && (
                     <p className="break-words text-[var(--text-secondary)]">
                       طريقة الصرف: <strong className="text-[var(--text-primary)]">{PAYOUT_METHOD_LABELS[item.payout_method]}</strong>
@@ -1197,9 +1934,407 @@ export function WorkerDashboardPage() {
       )}
 
       {/* ==================================================================
-          التبويب 3: ملفي المهني (المعاينة المرتّبة + التعديل والتنسيق)
+          التبويب 3: ملفي المهني (حرفي يومي) / ملفي وسيرتي (موظف رسمي B2B)
           ================================================================== */}
-      {activeTab === 'profile' && (
+      {effectiveTab === 'profile' && isEmployee && (
+        <section className="min-w-0 space-y-4">
+          {isAdminPreview && (
+            <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--brand-primary)]/30 bg-[var(--brand-primary-soft)] px-4 py-3 text-xs font-bold leading-5 text-[var(--text-primary)]">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-primary)] dark:text-[var(--brand-accent)]" />
+              <span className="min-w-0 break-words">
+                التغييرات التي تحفظها هنا تُطبَّق فوراً في ملف الموظف وبصلاحية الإدارة.
+              </span>
+            </div>
+          )}
+
+          {/* بطاقة رأس الموظف الرسمي + مفتاح متاح / تم توظيفي */}
+          <div className="card-3d min-w-0 overflow-hidden rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--brand-secondary)] px-4 py-2.5 text-[11px] font-extrabold text-white">
+              <span className="inline-flex items-center gap-1.5">
+                <Briefcase className="h-3.5 w-3.5 text-amber-300" />
+                <span>ملفي وسيرتي الذاتية (موظف رسمي B2B)</span>
+              </span>
+              {worker.employee_code && (
+                <span dir="ltr" className="rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[10px]">
+                  {worker.employee_code}
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-4 p-4 sm:p-5">
+              <div className="flex items-start gap-3.5">
+                {effectiveAvatarPreviewSrc ? (
+                  <img
+                    src={effectiveAvatarPreviewSrc}
+                    alt={worker.full_name}
+                    className="h-16 w-16 shrink-0 rounded-2xl border border-[var(--border-soft)] object-cover"
+                  />
+                ) : (
+                  <DefaultAvatar gender={workerGender} size="lg" />
+                )}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h1 className="truncate text-base font-black text-[var(--text-primary)] sm:text-lg">
+                      {worker.full_name}
+                    </h1>
+                    <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black ${statusInfo.className}`}>
+                      {statusInfo.label}
+                    </span>
+                  </div>
+                  <p className="text-xs font-bold text-[var(--text-secondary)]">
+                    {worker.job_title || 'مسمى وظيفي غير محدد'}
+                    {worker.specialization ? ` — ${worker.specialization}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] p-3">
+                <div>
+                  <span className="block text-xs font-black text-[var(--text-primary)]">
+                    حالتي الوظيفية للشركات
+                  </span>
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                    {worker.employee_availability_status === 'hired'
+                      ? 'تم توظيفي حالياً — لا تُرشَّح للشركات الجديدة'
+                      : 'متاح للتوظيف وتظهر بياناتك المجردة للشركات'}
+                  </span>
+                </div>
+                <div className="flex shrink-0 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busyMessage === 'emp-avail' || (isReadOnly && !isAdminPreview)}
+                    onClick={() => void handleToggleEmployeeAvailability('available')}
+                    className={`rounded-xl px-3 py-1.5 text-[11px] font-black transition disabled:opacity-60 ${
+                      (worker.employee_availability_status ?? 'available') === 'available'
+                        ? 'bg-emerald-600 text-white'
+                        : 'border border-[var(--border-soft)] bg-[var(--surface-card)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    متاح للتوظيف
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyMessage === 'emp-avail' || (isReadOnly && !isAdminPreview)}
+                    onClick={() => void handleToggleEmployeeAvailability('hired')}
+                    className={`rounded-xl px-3 py-1.5 text-[11px] font-black transition disabled:opacity-60 ${
+                      worker.employee_availability_status === 'hired'
+                        ? 'bg-slate-700 text-white'
+                        : 'border border-[var(--border-soft)] bg-[var(--surface-card)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    تم توظيفي
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs font-bold leading-5 text-[var(--text-primary)]">
+            <ShieldCheck className="mt-0.5 h-4.5 w-4.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>
+              ملفاتك وشهاداتك وبيانات التواصل الخاصة بك محمية ولا تُكشف للشركات إلا بعد تأكيد الإدارة لدفع الرسوم.
+            </span>
+          </div>
+
+          {/* البيانات الوظيفية */}
+          <div className="space-y-3 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+            <h2 className="text-sm font-black text-[var(--text-primary)]">
+              البيانات الوظيفية والمؤهلات
+            </h2>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <label className="space-y-1 text-xs font-bold text-[var(--text-secondary)]">
+                <span>المسمى الوظيفي</span>
+                <input
+                  type="text"
+                  value={empJobTitle}
+                  disabled={isReadOnly && !isAdminPreview}
+                  onChange={(e) => setEmpJobTitle(e.target.value)}
+                  placeholder="مثال: محاسب مالي، مهندس برمجيات..."
+                  className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] disabled:opacity-60"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-bold text-[var(--text-secondary)]">
+                <span>التخصص</span>
+                <input
+                  type="text"
+                  value={empSpecialization}
+                  disabled={isReadOnly && !isAdminPreview}
+                  onChange={(e) => setEmpSpecialization(e.target.value)}
+                  placeholder="مثال: محاسبة ومراجعة، تقنية معلومات..."
+                  className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] disabled:opacity-60"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-bold text-[var(--text-secondary)]">
+                <span>المؤهل العلمي</span>
+                <input
+                  type="text"
+                  value={empEduDegree}
+                  disabled={isReadOnly && !isAdminPreview}
+                  onChange={(e) => setEmpEduDegree(e.target.value)}
+                  placeholder="مثال: بكالوريوس، دبلوم، ماجستير..."
+                  className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] disabled:opacity-60"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-bold text-[var(--text-secondary)]">
+                <span>الجامعة / المعهد</span>
+                <input
+                  type="text"
+                  value={empEduInstitution}
+                  disabled={isReadOnly && !isAdminPreview}
+                  onChange={(e) => setEmpEduInstitution(e.target.value)}
+                  placeholder="مثال: جامعة صنعاء"
+                  className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] disabled:opacity-60"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-bold text-[var(--text-secondary)]">
+                <span>الراتب المتوقع (ر.ي — خاص بالإدارة)</span>
+                <input
+                  type="number"
+                  min={0}
+                  dir="ltr"
+                  value={empExpectedSalary}
+                  disabled={isReadOnly && !isAdminPreview}
+                  onChange={(e) => setEmpExpectedSalary(e.target.value)}
+                  placeholder="مثال: 150000"
+                  className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-left text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] disabled:opacity-60"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-bold text-[var(--text-secondary)]">
+                <span>نوع الدوام المطلوب</span>
+                <select
+                  value={empScheduleType}
+                  disabled={isReadOnly && !isAdminPreview}
+                  onChange={(e) => setEmpScheduleType(e.target.value as WorkScheduleType)}
+                  className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] disabled:opacity-60"
+                >
+                  <option value="full_time">دوام كامل</option>
+                  <option value="part_time">دوام جزئي</option>
+                  <option value="both">الاثنان معاً</option>
+                </select>
+              </label>
+            </div>
+            <label className="block space-y-1 text-xs font-bold text-[var(--text-secondary)]">
+              <span>المهارات (مفصولة بفاصلة)</span>
+              <input
+                type="text"
+                value={empSkillsText}
+                disabled={isReadOnly && !isAdminPreview}
+                onChange={(e) => setEmpSkillsText(e.target.value)}
+                placeholder="مثال: Excel، المحاسبة الإلكترونية، إدارة المشاريع"
+                className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] disabled:opacity-60"
+              />
+            </label>
+          </div>
+
+          {/* السيرة الذاتية: PDF أو بيان رقمي أو الاثنان */}
+          <div className="space-y-3 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+            <h2 className="text-sm font-black text-[var(--text-primary)]">
+              السيرة الذاتية (CV)
+            </h2>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { key: 'pdf', label: 'ملف PDF' },
+                  { key: 'form', label: 'بيان رقمي' },
+                  { key: 'both', label: 'الاثنان معاً' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  disabled={isReadOnly && !isAdminPreview}
+                  onClick={() => setEmpCvMode(opt.key)}
+                  className={`rounded-2xl border px-2 py-2 text-[11px] font-black transition disabled:opacity-60 ${
+                    empCvMode === opt.key
+                      ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
+                      : 'border-[var(--border-soft)] bg-[var(--surface-bg)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {(empCvMode === 'pdf' || empCvMode === 'both') && (
+              <div className="rounded-2xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-bg)] p-3.5">
+                <input
+                  ref={empCvInputRef}
+                  type="file"
+                  accept="application/pdf"
+                  onChange={(e) => void handleUploadEmployeeCv(e.target.files?.[0])}
+                  className="hidden"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+                    <FileText className="h-4.5 w-4.5 text-[var(--brand-primary)] dark:text-[var(--brand-accent)]" />
+                    <span>{empCvPath ? 'تم إرفاق ملف CV (PDF)' : 'لم يتم رفع ملف CV بعد'}</span>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {empCvPath && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void dataAdapter.getSignedFileUrl('worker-docs', empCvPath, 300).then((url) => {
+                            if (url) window.open(url, '_blank', 'noopener,noreferrer');
+                          });
+                        }}
+                        className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-1.5 text-[11px] font-black text-[var(--text-primary)]"
+                      >
+                        معاينة
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={savingEmpProfile || (isReadOnly && !isAdminPreview)}
+                      onClick={() => empCvInputRef.current?.click()}
+                      className="rounded-xl bg-[var(--brand-primary)] px-3 py-1.5 text-[11px] font-black text-white disabled:opacity-60"
+                    >
+                      {empCvPath ? 'استبدال PDF' : 'رفع PDF'}
+                    </button>
+                  </div>
+                </div>
+                <p className="mt-1.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                  صيغة PDF فقط وبحد أقصى 5 ميجابايت — محفوظ في حاوية خاصة.
+                </p>
+              </div>
+            )}
+
+            {(empCvMode === 'form' || empCvMode === 'both') && (
+              <div className="space-y-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] p-3.5">
+                <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                  يُمنع كتابة أرقام الهواتف أو البريد الإلكتروني أو الروابط الخارجية داخل البيان الرقمي.
+                </p>
+                <label className="block space-y-1 text-xs font-bold text-[var(--text-secondary)]">
+                  <span>ملخص مهني</span>
+                  <textarea
+                    rows={3}
+                    value={empCvSummary}
+                    disabled={isReadOnly && !isAdminPreview}
+                    onChange={(e) => setEmpCvSummary(e.target.value)}
+                    placeholder="اكتب نبذة عن مسارك المهني وأبرز إنجازاتك..."
+                    className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] disabled:opacity-60"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs font-bold text-[var(--text-secondary)]">
+                  <span>الخبرات العملية (سطر لكل خبرة)</span>
+                  <textarea
+                    rows={3}
+                    value={empCvExperiences}
+                    disabled={isReadOnly && !isAdminPreview}
+                    onChange={(e) => setEmpCvExperiences(e.target.value)}
+                    placeholder="مثال: محاسب — شركة النور التجارية (2021 - 2024)"
+                    className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] disabled:opacity-60"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs font-bold text-[var(--text-secondary)]">
+                  <span>الدورات والشهادات التدريبية (سطر لكل دورة)</span>
+                  <textarea
+                    rows={2}
+                    value={empCvCourses}
+                    disabled={isReadOnly && !isAdminPreview}
+                    onChange={(e) => setEmpCvCourses(e.target.value)}
+                    placeholder="مثال: دبلوم محاسبة مالية متقدمة"
+                    className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] disabled:opacity-60"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs font-bold text-[var(--text-secondary)]">
+                  <span>اللغات (مفصولة بفاصلة)</span>
+                  <input
+                    type="text"
+                    value={empCvLanguages}
+                    disabled={isReadOnly && !isAdminPreview}
+                    onChange={(e) => setEmpCvLanguages(e.target.value)}
+                    placeholder="مثال: العربية، الإنجليزية"
+                    className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--brand-accent)] disabled:opacity-60"
+                  />
+                </label>
+              </div>
+            )}
+
+            {/* الشهادات المرفقة */}
+            <div className="space-y-2 border-t border-[var(--border-soft)] pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-[var(--text-primary)]">
+                  الشهادات والمؤهلات ({empCertPaths.length}/4)
+                </span>
+                <input
+                  ref={empCertInputRef}
+                  type="file"
+                  accept="image/*,application/pdf"
+                  onChange={(e) => void handleUploadEmployeeCert(e.target.files?.[0])}
+                  className="hidden"
+                />
+                {empCertPaths.length < 4 && (
+                  <button
+                    type="button"
+                    disabled={savingEmpProfile || (isReadOnly && !isAdminPreview)}
+                    onClick={() => empCertInputRef.current?.click()}
+                    className="rounded-xl border border-[var(--brand-primary)]/40 bg-[var(--brand-primary-soft)] px-3 py-1.5 text-[11px] font-black text-[var(--brand-primary)] dark:text-[var(--brand-accent)] disabled:opacity-60"
+                  >
+                    + إضافة شهادة
+                  </button>
+                )}
+              </div>
+              {empCertPaths.length > 0 && (
+                <div className="space-y-1.5">
+                  {empCertPaths.map((path, idx) => (
+                    <div
+                      key={path}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3 py-2 text-[11px] font-bold"
+                    >
+                      <span className="truncate">شهادة رقم {idx + 1}</span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void dataAdapter.getSignedFileUrl('worker-docs', path, 300).then((url) => {
+                              if (url) window.open(url, '_blank', 'noopener,noreferrer');
+                            });
+                          }}
+                          className="rounded-lg bg-[var(--surface-card)] px-2.5 py-1 text-[10px] font-black text-[var(--text-primary)]"
+                        >
+                          فتح
+                        </button>
+                        {!(isReadOnly && !isAdminPreview) && (
+                          <button
+                            type="button"
+                            onClick={() => setEmpCertPaths((prev) => prev.filter((p) => p !== path))}
+                            className="rounded-lg bg-rose-500/15 p-1 text-rose-600 dark:text-rose-400"
+                            aria-label="حذف الشهادة"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={savingEmpProfile || (isReadOnly && !isAdminPreview)}
+            onClick={() => void handleSaveEmployeeProfile()}
+            className="card-3d card-3d-primary flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--brand-primary)] px-5 py-4 text-sm font-black text-white transition hover:bg-[var(--brand-primary-hover)] disabled:opacity-60"
+          >
+            {savingEmpProfile ? (
+              <>
+                <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                <span>جاري حفظ السيرة الذاتية...</span>
+              </>
+            ) : (
+              <>
+                <Save className="h-4.5 w-4.5" />
+                <span>حفظ البيانات والسيرة الذاتية</span>
+              </>
+            )}
+          </button>
+        </section>
+      )}
+
+      {effectiveTab === 'profile' && !isEmployee && (
         <section className="min-w-0 space-y-4">
           {isAdminPreview && (
             <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--brand-primary)]/30 bg-[var(--brand-primary-soft)] px-4 py-3 text-xs font-bold leading-5 text-[var(--text-primary)]">
@@ -1570,7 +2705,7 @@ export function WorkerDashboardPage() {
           <button
             type="button"
             onClick={() => void handleSaveProfile()}
-            disabled={savingProfile || compressingTarget !== null}
+            disabled={savingProfile || compressingTarget !== null || (isReadOnly && !isAdminPreview)}
             className="card-3d card-3d-primary flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--brand-primary)] px-5 py-4 text-sm font-black text-white transition hover:bg-[var(--brand-primary-hover)] disabled:opacity-60"
           >
             {savingProfile ? (
@@ -1587,15 +2722,196 @@ export function WorkerDashboardPage() {
               </>
             )}
           </button>
+
+          {/* 6) نماذج أعمال PDF خاصة (بلا روابط خارجية) */}
+          <div className="space-y-3 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-black text-[var(--text-primary)]">
+                  ملفات الأعمال PDF خاصة ({(worker.portfolio_pdf_paths ?? []).length}/3)
+                </h2>
+                <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                  ارفع كتالوج أو سابقة أعمال بصيغة PDF (بحد أقصى 5 ميجابايت — مرئية لفريق عون فقط).
+                </p>
+              </div>
+              <input
+                ref={portfolioPdfInputRef}
+                type="file"
+                accept="application/pdf"
+                onChange={(e) => void handleUploadPortfolioPdf(e.target.files?.[0])}
+                className="hidden"
+              />
+              {(worker.portfolio_pdf_paths ?? []).length < 3 && (
+                <button
+                  type="button"
+                  disabled={portfolioPdfBusy || (isReadOnly && !isAdminPreview)}
+                  onClick={() => portfolioPdfInputRef.current?.click()}
+                  className="shrink-0 rounded-xl bg-[var(--brand-primary)] px-3 py-2 text-[11px] font-black text-white disabled:opacity-60"
+                >
+                  {portfolioPdfBusy ? 'جاري الرفع...' : '+ رفع PDF'}
+                </button>
+              )}
+            </div>
+            {(worker.portfolio_pdf_paths ?? []).length > 0 && (
+              <div className="space-y-1.5">
+                {(worker.portfolio_pdf_paths ?? []).map((path, idx) => (
+                  <div
+                    key={path}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3 py-2 text-xs font-bold"
+                  >
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <FileText className="h-4 w-4 shrink-0 text-[var(--brand-primary)] dark:text-[var(--brand-accent)]" />
+                      <span className="truncate">ملف أعمال #{idx + 1}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void dataAdapter.getSignedFileUrl('worker-docs', path, 300).then((url) => {
+                          if (url) window.open(url, '_blank', 'noopener,noreferrer');
+                        });
+                      }}
+                      className="shrink-0 rounded-lg bg-[var(--surface-card)] px-2.5 py-1 text-[10px] font-black text-[var(--text-primary)]"
+                    >
+                      معاينة
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 7) جدول التوفر الأسبوعي وقبول الطوارئ */}
+          <div className="space-y-3 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="h-4.5 w-4.5 text-[var(--brand-primary)] dark:text-[var(--brand-accent)]" />
+              <h2 className="text-sm font-black text-[var(--text-primary)]">
+                جدول التوفر الأسبوعي
+              </h2>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {WEEK_DAYS.map((day) => {
+                const selected = availDays.includes(day.key);
+                return (
+                  <button
+                    key={day.key}
+                    type="button"
+                    disabled={isReadOnly && !isAdminPreview}
+                    onClick={() =>
+                      setAvailDays((prev) =>
+                        prev.includes(day.key)
+                          ? prev.filter((k) => k !== day.key)
+                          : [...prev, day.key]
+                      )
+                    }
+                    className={`rounded-xl px-3 py-1.5 text-[11px] font-black transition disabled:opacity-60 ${
+                      selected
+                        ? 'bg-[var(--brand-primary)] text-white'
+                        : 'border border-[var(--border-soft)] bg-[var(--surface-bg)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {day.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="space-y-1 text-[11px] font-bold text-[var(--text-secondary)]">
+                <span>من الساعة</span>
+                <input
+                  type="time"
+                  dir="ltr"
+                  value={availFrom}
+                  disabled={isReadOnly && !isAdminPreview}
+                  onChange={(e) => setAvailFrom(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3 py-2 text-xs font-bold text-[var(--text-primary)] outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-[11px] font-bold text-[var(--text-secondary)]">
+                <span>إلى الساعة</span>
+                <input
+                  type="time"
+                  dir="ltr"
+                  value={availTo}
+                  disabled={isReadOnly && !isAdminPreview}
+                  onChange={(e) => setAvailTo(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3 py-2 text-xs font-bold text-[var(--text-primary)] outline-none"
+                />
+              </label>
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)]">
+              <input
+                type="checkbox"
+                checked={acceptsEmergency}
+                disabled={isReadOnly && !isAdminPreview}
+                onChange={(e) => setAcceptsEmergency(e.target.checked)}
+                className="h-4 w-4 accent-[var(--brand-emergency)]"
+              />
+              <Zap className="h-4 w-4 shrink-0 text-[var(--brand-emergency)]" />
+              <span>أقبل استلام طلبات الطوارئ (24 ساعة)</span>
+            </label>
+            <button
+              type="button"
+              disabled={savingSchedule || (isReadOnly && !isAdminPreview)}
+              onClick={() => void handleSaveSchedule()}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--brand-secondary)] px-4 py-3 text-xs font-black text-white transition hover:opacity-95 disabled:opacity-60"
+            >
+              {savingSchedule ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              <span>حفظ جدول التوفر</span>
+            </button>
+          </div>
+
+          {/* 8) سجل الإنذارات الدائمة (للاطلاع فقط) */}
+          {warnings.length > 0 && (
+            <div className="space-y-2.5 rounded-3xl border border-rose-500/35 bg-rose-500/8 p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="inline-flex items-center gap-1.5 text-sm font-black text-rose-700 dark:text-rose-300">
+                  <AlertTriangle className="h-4 w-4" />
+                  <span>سجل الإنذارات ({activeWarnings.length}/{MAX_ACTIVE_WORKER_WARNINGS_BEFORE_SUSPEND})</span>
+                </h2>
+                <span className="text-[10px] font-bold text-[var(--text-secondary)]">
+                  تبقى نشطة حتى تحلّها الإدارة يدوياً
+                </span>
+              </div>
+              <div className="space-y-2">
+                {warnings.map((w) => (
+                  <div
+                    key={w.id}
+                    className={`rounded-2xl border p-3 text-xs ${
+                      w.is_active
+                        ? 'border-rose-500/35 bg-[var(--surface-card)]'
+                        : 'border-[var(--border-soft)] bg-[var(--surface-bg)] opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-[var(--text-primary)]">{w.reason}</span>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                          w.is_active
+                            ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        {w.is_active ? 'نشط' : 'تم الحل'}
+                      </span>
+                    </div>
+                    {w.deduction_amount > 0 && (
+                      <p className="mt-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                        خصم مسجّل: {formatYer(w.deduction_amount)}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
       {/* ==================================================================
-          التبويب 4: حسابي
+          تبويب الإشعارات المستقل للموظف الرسمي (B2B)
           ================================================================== */}
-      {activeTab === 'account' && (
+      {effectiveTab === 'notifications' && isEmployee && (
         <section className="min-w-0 space-y-4">
-          {/* مركز الإشعارات داخل التطبيق */}
           <div className="min-w-0 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1661,6 +2977,82 @@ export function WorkerDashboardPage() {
               </div>
             )}
           </div>
+        </section>
+      )}
+
+      {/* ==================================================================
+          التبويب 4: حسابي
+          ================================================================== */}
+      {effectiveTab === 'account' && (
+        <section className="min-w-0 space-y-4">
+          {/* مركز الإشعارات داخل التطبيق (للحرفي اليومي — للموظف تبويب مستقل) */}
+          {!isEmployee && (
+          <div className="min-w-0 rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                  <Bell className="h-4 w-4" />
+                </span>
+                <h1 className="text-sm font-black text-[var(--text-primary)] sm:text-base">
+                  الإشعارات
+                </h1>
+                {unreadCount > 0 && (
+                  <span className="rounded-full bg-[var(--brand-emergency)] px-2 py-0.5 text-[10px] font-black text-white">
+                    {unreadCount} غير مقروء
+                  </span>
+                )}
+              </div>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleMarkAllNotificationsRead()}
+                  className="text-[11px] font-extrabold text-[var(--brand-primary)] hover:underline dark:text-[var(--brand-accent)]"
+                >
+                  تعليم الكل كمقروء
+                </button>
+              )}
+            </div>
+
+            {notifications.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-bg)] p-6 text-center text-xs font-bold text-[var(--text-secondary)]">
+                لا توجد إشعارات حالياً.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {notifications.map((notif) => (
+                  <div
+                    key={notif.id}
+                    className={`rounded-2xl border p-3.5 ${
+                      notif.is_read
+                        ? 'border-[var(--border-soft)] bg-[var(--surface-bg)]'
+                        : 'border-[var(--brand-accent)]/45 bg-[var(--brand-accent-soft)]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="break-words text-xs font-black text-[var(--text-primary)] sm:text-sm">
+                          {notif.title}
+                        </h3>
+                        <p className="mt-1 break-words text-xs leading-5 text-[var(--text-secondary)]">
+                          {notif.body}
+                        </p>
+                      </div>
+                      {!notif.is_read && (
+                        <button
+                          type="button"
+                          onClick={() => void handleMarkNotificationRead(notif.id)}
+                          className="shrink-0 rounded-xl bg-[var(--surface-card)] px-2.5 py-1 text-[10px] font-extrabold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]"
+                        >
+                          تمت القراءة
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          )}
 
           {/* قسم تغيير كلمة المرور الخاصة بي — يظهر فقط لمقدّم الخدمة نفسه (وليس في وضع الإدارة) */}
           {!isAdminPreview && (
@@ -1876,6 +3268,55 @@ export function WorkerDashboardPage() {
               )}
             </div>
           </div>
+
+          {/* طلب حذف الحساب والبيانات (متاح للحرفي اليومي والموظف الرسمي) */}
+          {!isAdminPreview && (
+            <div className="space-y-3 rounded-3xl border border-rose-500/30 bg-rose-500/6 p-4 sm:p-5">
+              <div className="flex items-start gap-2.5">
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                  <UserX className="h-4.5 w-4.5" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-black text-rose-700 dark:text-rose-300">
+                    طلب حذف الحساب والبيانات
+                  </h2>
+                  <p className="mt-0.5 text-[11px] font-medium leading-5 text-[var(--text-secondary)]">
+                    عند إرسال الطلب تتحقق إدارة عون من تصفية أي طلبات مفتوحة أو مستحقات معلّقة قبل الحذف النهائي، مع الاحتفاظ بالحد الأدنى المحاسبي فقط.
+                  </p>
+                </div>
+              </div>
+
+              {delDoneMsg && (
+                <div
+                  role="status"
+                  className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-bold leading-5 text-emerald-700 dark:text-emerald-300"
+                >
+                  {delDoneMsg}
+                </div>
+              )}
+
+              <textarea
+                rows={2}
+                value={delReason}
+                onChange={(e) => setDelReason(e.target.value)}
+                placeholder="سبب طلب حذف الحساب (اختياري)..."
+                className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-rose-500"
+              />
+              <button
+                type="button"
+                disabled={delBusy}
+                onClick={() => void handleSubmitDeletionRequest()}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-600 px-4 py-2.5 text-xs font-black text-white transition hover:bg-rose-700 disabled:opacity-60"
+              >
+                {delBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Trash2 className="h-4 w-4" />
+                )}
+                <span>إرسال طلب حذف الحساب</span>
+              </button>
+            </div>
+          )}
         </section>
       )}
 

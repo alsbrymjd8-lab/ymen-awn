@@ -4,14 +4,29 @@ import {
   KeyRound,
   Link2,
   Loader2,
+  Percent,
   Phone,
   RotateCcw,
   Save,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import { isDemoMode } from '../../lib/supabase';
 import { dataAdapter, resetDemoPreviewState } from '../../services/dataService';
-import type { AppSettings } from '../../types';
+import type { AppSettings, CommissionType } from '../../types';
+import {
+  DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_TYPE,
+  DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_VALUE,
+  DEFAULT_CUSTOMER_NORMAL_COMMISSION_TYPE,
+  DEFAULT_CUSTOMER_NORMAL_COMMISSION_VALUE,
+  DEFAULT_EMPLOYEE_COMMISSION_TYPE,
+  DEFAULT_EMPLOYEE_COMMISSION_VALUE,
+  DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD,
+  DEFAULT_LOYALTY_DISCOUNT_CAP,
+  DEFAULT_LOYALTY_ORDERS_THRESHOLD,
+  DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_TYPE,
+  DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_VALUE,
+} from '../../utils/constants';
 import { isValidYemeniPhone } from '../../utils/phone';
 
 interface SettingsTabProps {
@@ -30,6 +45,48 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
   const [walletHolder, setWalletHolder] = useState(settings.payment_wallet_holder);
   const [walletInstructions, setWalletInstructions] = useState(settings.payment_instructions);
   const [apkDownloadUrl, setApkDownloadUrl] = useState(settings.apk_download_url);
+
+  // إعدادات العمولات والتشغيل (v6.1)
+  const [custNormalType, setCustNormalType] = useState<CommissionType>(
+    settings.customer_normal_commission_type ?? DEFAULT_CUSTOMER_NORMAL_COMMISSION_TYPE
+  );
+  const [custNormalValue, setCustNormalValue] = useState(
+    String(settings.customer_normal_commission_value ?? DEFAULT_CUSTOMER_NORMAL_COMMISSION_VALUE)
+  );
+  const [workerNoDashType, setWorkerNoDashType] = useState<CommissionType>(
+    settings.worker_no_dashboard_commission_type ?? DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_TYPE
+  );
+  const [workerNoDashValue, setWorkerNoDashValue] = useState(
+    String(
+      settings.worker_no_dashboard_commission_value ?? DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_VALUE
+    )
+  );
+  const [custEmergType, setCustEmergType] = useState<CommissionType>(
+    settings.customer_emergency_commission_type ?? DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_TYPE
+  );
+  const [custEmergValue, setCustEmergValue] = useState(
+    String(
+      settings.customer_emergency_commission_value ?? DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_VALUE
+    )
+  );
+  const [empCommType, setEmpCommType] = useState<CommissionType>(
+    settings.employee_commission_type ?? DEFAULT_EMPLOYEE_COMMISSION_TYPE
+  );
+  const [empCommValue, setEmpCommValue] = useState(
+    String(settings.employee_commission_value ?? DEFAULT_EMPLOYEE_COMMISSION_VALUE)
+  );
+  const [emergencyEnabled, setEmergencyEnabled] = useState(
+    settings.emergency_enabled !== false
+  );
+  const [loyaltyThreshold, setLoyaltyThreshold] = useState(
+    String(settings.loyalty_orders_threshold ?? DEFAULT_LOYALTY_ORDERS_THRESHOLD)
+  );
+  const [loyaltyCap, setLoyaltyCap] = useState(
+    String(settings.loyalty_discount_cap ?? DEFAULT_LOYALTY_DISCOUNT_CAP)
+  );
+  const [inactivityThreshold, setInactivityThreshold] = useState(
+    String(settings.inactivity_no_response_threshold ?? DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD)
+  );
 
   const [newPassword, setNewPassword] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
@@ -54,6 +111,15 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
       return;
     }
 
+    const parseNonNeg = (raw: string, fallback: number): number => {
+      const n = Number(raw);
+      return Number.isFinite(n) && n >= 0 ? n : fallback;
+    };
+    const parseMinOne = (raw: string, fallback: number): number => {
+      const n = Math.floor(Number(raw));
+      return Number.isFinite(n) && n >= 1 ? n : fallback;
+    };
+
     setSaving(true);
     try {
       await dataAdapter.updateSettings({
@@ -67,6 +133,36 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
         payment_wallet_holder: walletHolder.trim(),
         payment_instructions: walletInstructions.trim(),
         apk_download_url: apkDownloadUrl.trim(),
+        customer_normal_commission_type: custNormalType,
+        customer_normal_commission_value: parseNonNeg(
+          custNormalValue,
+          DEFAULT_CUSTOMER_NORMAL_COMMISSION_VALUE
+        ),
+        worker_no_dashboard_commission_type: workerNoDashType,
+        worker_no_dashboard_commission_value: parseNonNeg(
+          workerNoDashValue,
+          DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_VALUE
+        ),
+        customer_emergency_commission_type: custEmergType,
+        customer_emergency_commission_value: parseNonNeg(
+          custEmergValue,
+          DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_VALUE
+        ),
+        employee_commission_type: empCommType,
+        employee_commission_value: parseNonNeg(
+          empCommValue,
+          DEFAULT_EMPLOYEE_COMMISSION_VALUE
+        ),
+        emergency_enabled: emergencyEnabled,
+        loyalty_orders_threshold: parseMinOne(
+          loyaltyThreshold,
+          DEFAULT_LOYALTY_ORDERS_THRESHOLD
+        ),
+        loyalty_discount_cap: parseNonNeg(loyaltyCap, DEFAULT_LOYALTY_DISCOUNT_CAP),
+        inactivity_no_response_threshold: parseMinOne(
+          inactivityThreshold,
+          DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD
+        ),
       });
       setSavedMsg('تم حفظ الإعدادات.');
       await onRefresh();
@@ -201,6 +297,167 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
               placeholder="مثال: تُضاف رسوم استجابة عاجلة حسب المسافة والوقت"
               className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-2.5 text-xs outline-none"
             />
+          </div>
+        </div>
+
+        {/* إعدادات العمولات والتشغيل والولاء والخمول (النسخة 6.1) */}
+        <div className="space-y-3 rounded-2xl border border-[var(--brand-primary)]/25 bg-[var(--surface-bg)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-black text-[var(--text-primary)]">
+              <Percent className="h-4 w-4 text-[var(--brand-primary)] dark:text-[var(--brand-accent)]" />
+              <span>إعدادات العمولات والتشغيل (v6.1)</span>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-1.5 text-[11px] font-black">
+              <input
+                type="checkbox"
+                checked={emergencyEnabled}
+                onChange={(e) => setEmergencyEnabled(e.target.checked)}
+                className="accent-[#D6192C]"
+              />
+              <Zap className="h-3.5 w-3.5 text-[var(--brand-emergency)]" />
+              <span>{emergencyEnabled ? 'الطوارئ مفعّلة' : 'الطوارئ متوقفة'}</span>
+            </label>
+          </div>
+
+          <p className="text-[11px] leading-5 text-[var(--text-secondary)]">
+            عمولة الطوارئ تحلّ محل العمولة العادية ولا تُجمع فوقها. عمولة الحرفي بصاحب لوحة تحكم (with_dashboard) دائماً 0%.
+          </p>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="space-y-1 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-2.5">
+              <label className="block text-[11px] font-black text-[var(--text-primary)]">
+                عمولة العميل العادي
+              </label>
+              <div className="flex gap-1.5">
+                <select
+                  value={custNormalType}
+                  onChange={(e) => setCustNormalType(e.target.value as CommissionType)}
+                  className="rounded-lg border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2 py-1.5 text-[11px] font-bold outline-none"
+                >
+                  <option value="percentage">نسبة %</option>
+                  <option value="fixed">ثابت (ر.ي)</option>
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={custNormalValue}
+                  onChange={(e) => setCustNormalValue(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2.5 py-1.5 text-xs font-black outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-2.5">
+              <label className="block text-[11px] font-black text-[var(--text-primary)]">
+                عمولة الحرفي «بدون لوحة تحكم»
+              </label>
+              <div className="flex gap-1.5">
+                <select
+                  value={workerNoDashType}
+                  onChange={(e) => setWorkerNoDashType(e.target.value as CommissionType)}
+                  className="rounded-lg border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2 py-1.5 text-[11px] font-bold outline-none"
+                >
+                  <option value="percentage">نسبة %</option>
+                  <option value="fixed">ثابت (ر.ي)</option>
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={workerNoDashValue}
+                  onChange={(e) => setWorkerNoDashValue(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2.5 py-1.5 text-xs font-black outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1 rounded-xl border border-[var(--brand-emergency)]/30 bg-[var(--surface-card)] p-2.5">
+              <label className="block text-[11px] font-black text-[var(--brand-emergency)]">
+                عمولة الطوارئ على العميل (بديلة)
+              </label>
+              <div className="flex gap-1.5">
+                <select
+                  value={custEmergType}
+                  onChange={(e) => setCustEmergType(e.target.value as CommissionType)}
+                  className="rounded-lg border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2 py-1.5 text-[11px] font-bold outline-none"
+                >
+                  <option value="percentage">نسبة %</option>
+                  <option value="fixed">ثابت (ر.ي)</option>
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={custEmergValue}
+                  onChange={(e) => setCustEmergValue(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2.5 py-1.5 text-xs font-black outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1 rounded-xl border border-indigo-500/30 bg-[var(--surface-card)] p-2.5">
+              <label className="block text-[11px] font-black text-indigo-700 dark:text-indigo-300">
+                عمولة توظيف الشركات B2B (على الشركة فقط)
+              </label>
+              <div className="flex gap-1.5">
+                <select
+                  value={empCommType}
+                  onChange={(e) => setEmpCommType(e.target.value as CommissionType)}
+                  className="rounded-lg border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2 py-1.5 text-[11px] font-bold outline-none"
+                >
+                  <option value="fixed">ثابت (ر.ي)</option>
+                  <option value="percentage">نسبة %</option>
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={empCommValue}
+                  onChange={(e) => setEmpCommValue(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border-soft)] bg-[var(--surface-bg)] px-2.5 py-1.5 text-xs font-black outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                عدد الطلبات العادية لاستحقاق الولاء
+              </label>
+              <input
+                type="number"
+                min={1}
+                value={loyaltyThreshold}
+                onChange={(e) => setLoyaltyThreshold(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs font-black outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                سقف إعفاء الولاء (ر.ي)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={loyaltyCap}
+                onChange={(e) => setLoyaltyCap(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs font-black outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                عتبة الخمول (عدم رد متتالي)
+              </label>
+              <input
+                type="number"
+                min={1}
+                value={inactivityThreshold}
+                onChange={(e) => setInactivityThreshold(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs font-black outline-none"
+              />
+            </div>
           </div>
         </div>
 

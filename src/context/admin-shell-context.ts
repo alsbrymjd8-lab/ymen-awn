@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import type { AuthSession } from '../types';
 
 export type AdminTabKey = 'dashboard' | 'orders' | 'profiles' | 'agents' | 'more';
-export type AdminMoreSection = 'catalog' | 'notifications' | 'settings';
+export type AdminMoreSection = 'catalog' | 'notifications' | 'safety' | 'settings';
 
 export interface AdminShellBadges {
   ordersActionCount: number;

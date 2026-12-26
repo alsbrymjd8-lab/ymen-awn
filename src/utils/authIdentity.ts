@@ -11,6 +11,16 @@ const ARABIC_DIGITS: Record<string, string> = {
   '٧': '7',
   '٨': '8',
   '٩': '9',
+  '۰': '0',
+  '۱': '1',
+  '۲': '2',
+  '۳': '3',
+  '۴': '4',
+  '۵': '5',
+  '۶': '6',
+  '۷': '7',
+  '۸': '8',
+  '۹': '9',
 };
 
 export const WORKER_EMAIL_DOMAIN = 'workers.awn-app.ye';
@@ -38,7 +48,7 @@ export function isValidUsername(raw: string): boolean {
 export function looksLikeYemeniPhone(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.includes('@')) return false;
-  if (!/^[0-9٠-٩+\s\-()]+$/.test(trimmed)) return false;
+  if (!/^[0-9٠-٩۰-۹+\s\-()]+$/.test(trimmed)) return false;
   return isValidCanonicalYemeniPhone(trimmed);
 }
 
@@ -54,7 +64,7 @@ export function looksLikeYemeniPhone(raw: string): boolean {
 export function canonicalYemeniPhone(raw: string): string {
   const digitsOnly = raw
     .trim()
-    .replace(/[٠-٩]/g, (digit) => ARABIC_DIGITS[digit] ?? digit)
+    .replace(/[٠-٩۰-۹]/g, (digit) => ARABIC_DIGITS[digit] ?? digit)
     .replace(/\D/g, '');
 
   if (!digitsOnly) return '';

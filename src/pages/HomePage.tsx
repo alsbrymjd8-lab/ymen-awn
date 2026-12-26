@@ -145,6 +145,37 @@ export function HomePage() {
         </div>
       </section>
 
+      {/* 1.5) بطاقة بارزة لتوظيف الشركات والجهات (B2B) */}
+      <section aria-label="توظيف للشركات والجهات">
+        <TiltCard className="rounded-3xl" maxTilt={3}>
+          <Link
+            to="/order?type=employee"
+            className="card-3d group flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-indigo-500/35 bg-gradient-to-l from-indigo-600/12 via-[var(--surface-card)] to-[var(--surface-card)] p-4 transition hover:border-indigo-500 sm:p-5"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+              <span className="icon-3d-badge inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm">
+                <Briefcase className="h-6 w-6" />
+              </span>
+              <div className="min-w-0">
+                <span className="inline-flex rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-black text-indigo-700 dark:text-indigo-300">
+                  خدمات الأعمال (B2B)
+                </span>
+                <h2 className="mt-1 text-sm font-black text-[var(--text-primary)] sm:text-base">
+                  توظيف للشركات والجهات — اطلب موظفاً رسمياً
+                </h2>
+                <p className="mt-0.5 text-[11px] font-medium text-[var(--text-secondary)] sm:text-xs">
+                  رشّح لك «عون» كفاءات موثّقة بدوام كامل أو جزئي — ملف سيرة ذاتية منزوع الهوية قبل الدفع، وكامل بعد التأكيد.
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-2xl bg-indigo-600 px-4 py-2.5 text-xs font-black text-white transition group-hover:bg-indigo-700">
+              <span>اطلب موظفاً</span>
+              <ChevronLeft className="h-4 w-4" />
+            </span>
+          </Link>
+        </TiltCard>
+      </section>
+
       {/* 2) شريط المميزات الأفقي المختصر */}
       <section aria-label="مميزات منصة عون" className="min-w-0">
         <div className="no-scrollbar flex w-full max-w-full gap-2.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible lg:grid-cols-4">

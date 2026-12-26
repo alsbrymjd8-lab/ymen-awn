@@ -49,9 +49,13 @@ const VALID_ADMIN_TABS = new Set<AdminTabKey>([
 
 const VALID_ORDER_STATUSES = new Set<OrderStatusV2>([
   'new',
+  'awaiting_worker_quote',
+  'worker_quoted',
   'quoted',
   'payment_submitted',
   'confirmed',
+  'on_the_way',
+  'arrived',
   'pending_admin_review',
   'completed',
   'cancelled',
@@ -66,6 +70,8 @@ const VALID_PROFILE_FILTERS = new Set<ProfilesFilterKey>([
   'approved',
   'rejected',
   'suspended',
+  'inactive',
+  'reactivation_requested',
 ]);
 
 function computeBadges(orders: OrderRecord[], workers: WorkerRecord[]) {
@@ -73,14 +79,18 @@ function computeBadges(orders: OrderRecord[], workers: WorkerRecord[]) {
   const ordersActionCount = orders.filter(
     (o) =>
       o.status === 'new' ||
+      o.status === 'worker_quoted' ||
       o.status === 'payment_submitted' ||
       o.status === 'pending_admin_review' ||
       (o.is_emergency && o.status !== 'completed' && o.status !== 'cancelled')
   ).length;
 
-  // عدد الملفات التي تحتاج مراجعة (بدون تكرار الملف الواحد — يشمل الوثائق المعاد رفعها لأن حالتها pending_review)
+  // عدد الملفات التي تحتاج مراجعة (بدون تكرار الملف الواحد)
   const profilesReviewCount = workers.filter(
-    (w) => w.status === 'pending_review' || w.profile_update_needs_review
+    (w) =>
+      w.status === 'pending_review' ||
+      w.profile_update_needs_review ||
+      Boolean(w.reactivation_requested_at)
   ).length;
 
   return { ordersActionCount, profilesReviewCount };
@@ -128,6 +138,7 @@ export function AdminPage() {
   const moreSection: AdminMoreSection | null =
     rawMoreSection === 'catalog' ||
     rawMoreSection === 'notifications' ||
+    rawMoreSection === 'safety' ||
     rawMoreSection === 'settings'
       ? rawMoreSection
       : null;
@@ -315,6 +326,7 @@ export function AdminPage() {
               trades={trades}
               governorates={governorates}
               districts={districts}
+              settings={settings}
               statusFilter={orderStatusFilter}
               emergencyOnly={orderEmergencyOnly}
               onStatusFilterChange={handleOrderStatusFilterChange}

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Eye,
   EyeOff,
+  Globe,
   MapPin,
   Pencil,
   Plus,
@@ -110,6 +111,7 @@ export function CatalogTab({
   const [newCatIcon, setNewCatIcon] = useState('briefcase');
   const [newCatSort, setNewCatSort] = useState(String(categories.length + 1));
   const [newCatActive, setNewCatActive] = useState(true);
+  const [newCatRemote, setNewCatRemote] = useState(false);
   const [showNewCatIcons, setShowNewCatIcons] = useState(false);
 
   // Category edit & safe delete state
@@ -118,6 +120,7 @@ export function CatalogTab({
   const [editCatIcon, setEditCatIcon] = useState('briefcase');
   const [editCatSort, setEditCatSort] = useState('1');
   const [editCatActive, setEditCatActive] = useState(true);
+  const [editCatRemote, setEditCatRemote] = useState(false);
   const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<string | null>(null);
 
   // Trade add form
@@ -126,6 +129,7 @@ export function CatalogTab({
   const [newTradeKeywords, setNewTradeKeywords] = useState('');
   const [newTradeSort, setNewTradeSort] = useState('');
   const [newTradeFeatured, setNewTradeFeatured] = useState(false);
+  const [newTradeRemote, setNewTradeRemote] = useState(false);
 
   // Trade filter & edit state
   const [tradeCatFilter, setTradeCatFilter] = useState('all');
@@ -137,6 +141,7 @@ export function CatalogTab({
   const [editTradeSort, setEditTradeSort] = useState('1');
   const [editTradeFeatured, setEditTradeFeatured] = useState(false);
   const [editTradeActive, setEditTradeActive] = useState(true);
+  const [editTradeRemote, setEditTradeRemote] = useState(false);
 
   const notifyOk = (text: string) => setToast({ type: 'ok', text });
   const notifyErr = (text: string) => setToast({ type: 'err', text });
@@ -257,6 +262,7 @@ export function CatalogTab({
       await dataAdapter.upsertTradeCategory({
         name: trimmed,
         icon_name: newCatIcon || 'briefcase',
+        is_remote_allowed: newCatRemote,
         is_active: newCatActive,
         sort_order: Number.isFinite(sortNum) && sortNum > 0 ? sortNum : categories.length + 1,
       });
@@ -264,6 +270,7 @@ export function CatalogTab({
       setNewCatIcon('briefcase');
       setNewCatSort(String(categories.length + 2));
       setNewCatActive(true);
+      setNewCatRemote(false);
       setShowNewCatIcons(false);
       notifyOk('تمت إضافة الفئة الجديدة بنجاح وتظهر الآن في جميع الصفحات.');
       await onRefresh();
@@ -280,6 +287,7 @@ export function CatalogTab({
     setEditCatIcon(cat.icon_name || 'briefcase');
     setEditCatSort(String(cat.sort_order));
     setEditCatActive(cat.is_active !== false);
+    setEditCatRemote(Boolean(cat.is_remote_allowed));
     setConfirmDeleteCatId(null);
   };
 
@@ -304,6 +312,7 @@ export function CatalogTab({
         id: cat.id,
         name: trimmed,
         icon_name: editCatIcon || 'briefcase',
+        is_remote_allowed: editCatRemote,
         is_active: editCatActive,
         sort_order: Number.isFinite(sortNum) && sortNum > 0 ? sortNum : cat.sort_order,
       });
@@ -359,6 +368,7 @@ export function CatalogTab({
         category_id: targetCat,
         name: trimmed,
         search_keywords: parseKeywords(newTradeKeywords),
+        is_remote_allowed: newTradeRemote,
         is_featured: newTradeFeatured,
         is_active: true,
         sort_order: Number.isFinite(sortNum) && sortNum > 0 ? sortNum : catTradesCount + 1,
@@ -367,6 +377,7 @@ export function CatalogTab({
       setNewTradeKeywords('');
       setNewTradeSort('');
       setNewTradeFeatured(false);
+      setNewTradeRemote(false);
       notifyOk(`تمت إضافة المهنة «${trimmed}» وتظهر الآن في البحث والقوائم.`);
       await onRefresh();
     } catch (err) {
@@ -384,6 +395,7 @@ export function CatalogTab({
     setEditTradeSort(String(t.sort_order));
     setEditTradeFeatured(t.is_featured);
     setEditTradeActive(t.is_active !== false);
+    setEditTradeRemote(Boolean(t.is_remote_allowed));
   };
 
   const handleSaveTrade = async (t: Trade) => {
@@ -405,6 +417,7 @@ export function CatalogTab({
         category_id: editTradeCatId || t.category_id,
         name: trimmed,
         search_keywords: parseKeywords(editTradeKeywords),
+        is_remote_allowed: editTradeRemote,
         is_featured: editTradeFeatured,
         is_active: editTradeActive,
         sort_order: Number.isFinite(sortNum) && sortNum > 0 ? sortNum : t.sort_order,
@@ -678,6 +691,17 @@ export function CatalogTab({
                   <CategoryIconPicker value={newCatIcon} onChange={setNewCatIcon} />
                 </div>
               )}
+
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-[var(--text-primary)]">
+                <input
+                  type="checkbox"
+                  checked={newCatRemote}
+                  onChange={(e) => setNewCatRemote(e.target.checked)}
+                  className="accent-indigo-600"
+                />
+                <Globe className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                <span>فئة متاحة عن بُعد (is_remote_allowed)</span>
+              </label>
             </form>
 
             {/* قائمة الفئات */}
@@ -733,7 +757,18 @@ export function CatalogTab({
                           <CategoryIconPicker value={editCatIcon} onChange={setEditCatIcon} />
                         </div>
 
-                        <div className="flex flex-wrap justify-end gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-[var(--text-primary)]">
+                            <input
+                              type="checkbox"
+                              checked={editCatRemote}
+                              onChange={(e) => setEditCatRemote(e.target.checked)}
+                              className="accent-indigo-600"
+                            />
+                            <Globe className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                            <span>متاحة عن بُعد</span>
+                          </label>
+                          <div className="flex flex-wrap justify-end gap-2">
                           <button
                             type="button"
                             onClick={() => setEditingCatId(null)}
@@ -750,6 +785,7 @@ export function CatalogTab({
                             <Save className="h-3.5 w-3.5" />
                             <span>حفظ التعديل</span>
                           </button>
+                          </div>
                         </div>
                       </div>
                     ) : (
@@ -767,6 +803,12 @@ export function CatalogTab({
                                 <span className="rounded-lg bg-[var(--surface-card)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-secondary)]">
                                   {activeCount} نشطة / {catTrades.length} إجمالي
                                 </span>
+                                {cat.is_remote_allowed && (
+                                  <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/15 px-2 py-0.5 text-[10px] font-black text-indigo-700 dark:text-indigo-300">
+                                    <Globe className="h-3 w-3" />
+                                    <span>عن بُعد</span>
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -967,6 +1009,17 @@ export function CatalogTab({
                 </button>
               </div>
 
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-[var(--text-primary)]">
+                <input
+                  type="checkbox"
+                  checked={newTradeRemote}
+                  onChange={(e) => setNewTradeRemote(e.target.checked)}
+                  className="accent-indigo-600"
+                />
+                <Globe className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                <span>مهنة متاحة عن بُعد (is_remote_allowed — مثال: اتركها مطفأة للمهن الميدانية)</span>
+              </label>
+
               {/* تنبيه التكرار التام أو المهن المشابهة */}
               {newTradeExactDup && (
                 <div className="flex items-start gap-2 rounded-xl border border-[var(--brand-emergency)]/40 bg-[var(--brand-emergency-soft)] px-3 py-2 text-[11px] font-bold text-[var(--brand-emergency)]">
@@ -1107,6 +1160,16 @@ export function CatalogTab({
                               />
                               <span>مفعّلة</span>
                             </label>
+                            <label className="inline-flex items-center gap-1.5 font-bold">
+                              <input
+                                type="checkbox"
+                                checked={editTradeRemote}
+                                onChange={(e) => setEditTradeRemote(e.target.checked)}
+                                className="accent-indigo-600"
+                              />
+                              <Globe className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                              <span>متاحة عن بُعد</span>
+                            </label>
                           </div>
                           <div className="flex gap-2">
                             <button
@@ -1138,6 +1201,12 @@ export function CatalogTab({
                             {cat && (
                               <span className="rounded-lg bg-[var(--surface-card)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-secondary)]">
                                 {cat.name}
+                              </span>
+                            )}
+                            {t.is_remote_allowed && (
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/15 px-2 py-0.5 text-[10px] font-black text-indigo-700 dark:text-indigo-300">
+                                <Globe className="h-3 w-3" />
+                                <span>عن بُعد</span>
                               </span>
                             )}
                           </div>

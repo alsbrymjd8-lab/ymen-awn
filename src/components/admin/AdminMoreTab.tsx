@@ -26,6 +26,7 @@ import type {
 import { getAdminRoleLabel } from '../../utils/adminPermissions';
 import { CatalogTab } from './CatalogTab';
 import { NotificationsTab } from './NotificationsTab';
+import { SafetyTab } from './SafetyTab';
 import { SettingsTab } from './SettingsTab';
 
 interface AdminMoreTabProps {
@@ -49,7 +50,7 @@ const SECTION_META: Record<
 > = {
   catalog: {
     title: 'إدارة الفئات والمهن والمناطق',
-    subtitle: 'المحافظات، المديريات، الفئات السبع، المهن، الكلمات المفتاحية، وكشف التكرار',
+    subtitle: 'المحافظات، المديريات، الفئات العشر، المهن، خيار العمل عن بُعد، وكشف التكرار',
     icon: FolderCog,
   },
   notifications: {
@@ -57,9 +58,14 @@ const SECTION_META: Record<
     subtitle: 'إشعار فوري لمقدّم خدمة محدد أو مجموعة حسب المهنة والمديرية',
     icon: Bell,
   },
+  safety: {
+    title: 'السلامة وطلبات حذف الحساب',
+    subtitle: 'الأرقام المحظورة (القائمة السوداء)، مخالفات الدردشة، وطلبات حذف الحساب',
+    icon: ShieldCheck,
+  },
   settings: {
-    title: 'إعدادات المنصة والمحفظة وكلمة المرور',
-    subtitle: 'رقم الواتساب الموحّد (774347612)، ساعات العمل، المحفظة الرسمية، ورابط APK',
+    title: 'إعدادات المنصة والعمولات والمحفظة وكلمة المرور',
+    subtitle: 'العمولات والولاء والخمول والطوارئ، الواتساب الموحّد (774347612)، والمحفظة الرسمية',
     icon: Settings,
   },
 };
@@ -134,6 +140,8 @@ export function AdminMoreTab({
           />
         )}
 
+        {section === 'safety' && <SafetyTab />}
+
         {section === 'settings' && (
           <SettingsTab
             key={settings.updated_at}
@@ -167,6 +175,10 @@ export function AdminMoreTab({
             {
               key: 'notifications',
               badge: `${workers.filter((w) => w.status === 'approved').length} مقدّم خدمة معتمد`,
+            },
+            {
+              key: 'safety',
+              badge: 'القائمة السوداء • مخالفات الدردشة • طلبات الحذف',
             },
             {
               key: 'settings',

@@ -7,6 +7,7 @@ export interface AdminPreviewMeta {
   fullName: string;
   status: WorkerStatusV2;
   hasAuthAccount: boolean;
+  isEmployee?: boolean;
 }
 
 export interface WorkerShellContextValue {

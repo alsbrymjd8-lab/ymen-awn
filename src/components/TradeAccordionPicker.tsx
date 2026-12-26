@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  Globe,
   PlusCircle,
   Search,
   Sparkles,
@@ -305,8 +306,14 @@ export function TradeAccordionPicker(props: TradeAccordionPickerProps) {
                         <Icon className="h-4.5 w-4.5" strokeWidth={2} />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-extrabold text-[var(--text-primary)] sm:text-sm">
-                          {trade.name}
+                        <span className="flex items-center gap-1.5 truncate text-xs font-extrabold text-[var(--text-primary)] sm:text-sm">
+                          <span className="truncate">{trade.name}</span>
+                          {trade.is_remote_allowed && (
+                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[9px] font-black text-indigo-700 dark:text-indigo-300">
+                              <Globe className="h-2.5 w-2.5" />
+                              <span>متاح عن بُعد</span>
+                            </span>
+                          )}
                         </span>
                         {catLabel && (
                           <span className="mt-0.5 inline-block rounded-lg bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-secondary)]">
@@ -467,8 +474,16 @@ export function TradeAccordionPicker(props: TradeAccordionPickerProps) {
                                 <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] transition group-hover:bg-[var(--brand-primary)] group-hover:text-white">
                                   <Icon className="h-4 w-4" strokeWidth={2} />
                                 </span>
-                                <span className="min-w-0 flex-1 text-xs font-bold leading-5 text-[var(--text-primary)]">
-                                  {trade.name}
+                                <span className="min-w-0 flex-1 space-y-0.5">
+                                  <span className="block text-xs font-bold leading-5 text-[var(--text-primary)]">
+                                    {trade.name}
+                                  </span>
+                                  {trade.is_remote_allowed && (
+                                    <span className="inline-flex items-center gap-0.5 rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[9px] font-black text-indigo-700 dark:text-indigo-300">
+                                      <Globe className="h-2.5 w-2.5" />
+                                      <span>متاح عن بُعد</span>
+                                    </span>
+                                  )}
                                 </span>
                                 <ChevronLeft className="h-4 w-4 shrink-0 text-[var(--text-secondary)] transition group-hover:-translate-x-0.5 group-hover:text-[var(--brand-primary)]" />
                               </Link>
@@ -501,6 +516,18 @@ export function TradeAccordionPicker(props: TradeAccordionPickerProps) {
                               >
                                 {selected && <Check className="h-3.5 w-3.5 shrink-0 text-white" strokeWidth={2.8} />}
                                 <span>{trade.name}</span>
+                                {trade.is_remote_allowed && (
+                                  <span
+                                    className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[9px] font-black ${
+                                      selected
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                                    }`}
+                                  >
+                                    <Globe className="h-2.5 w-2.5" />
+                                    <span>عن بُعد</span>
+                                  </span>
+                                )}
                               </button>
                             );
                           })}

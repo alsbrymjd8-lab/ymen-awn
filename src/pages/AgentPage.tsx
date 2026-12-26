@@ -3,10 +3,12 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   BarChart3,
+  Briefcase,
   Camera,
   CheckCircle2,
   ClipboardList,
   Clock,
+  FileText,
   IdCard,
   Loader2,
   LogOut,
@@ -36,16 +38,31 @@ import { dataAdapter } from '../services/dataService';
 import type {
   AgentPortalStats,
   AgentWorkerSummary,
+  CvMode,
+  CvStatement,
   WorkerIdDocType,
   WorkerStatusV2,
 } from '../types';
 import { normalizeArabic } from '../utils/arabicSearch';
+import { checkCvStatementForContactInfo } from '../utils/chatFilter';
+import { MAX_UPLOAD_FILE_BYTES } from '../utils/constants';
 import { compressImageToBase64 } from '../utils/image';
 
 const ADMIN_WA_NUMBER = '967774347612';
 const VALID_TABS = new Set<AgentTabKey>(['stats', 'register', 'list', 'account']);
 
-type ListFilter = 'all' | 'action_needed' | 'pending_review' | 'needs_docs' | 'approved' | 'rejected';
+type ListFilter = 'all' | 'action_needed' | 'pending_review' | 'needs_docs' | 'approved' | 'rejected' | 'inactive';
+
+const splitLines = (raw: string): string[] =>
+  raw
+    .split(/\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+const splitComma = (raw: string): string[] =>
+  raw
+    .split(/[،,\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 const STATUS_BADGE: Record<WorkerStatusV2, { label: string; className: string }> = {
   pending_review: {
@@ -68,6 +85,10 @@ const STATUS_BADGE: Record<WorkerStatusV2, { label: string; className: string }>
     label: 'موقوف',
     className: 'border-slate-500/35 bg-slate-500/15 text-slate-700 dark:text-slate-300',
   },
+  inactive: {
+    label: 'خامل',
+    className: 'border-zinc-500/35 bg-zinc-500/15 text-zinc-700 dark:text-zinc-300',
+  },
 };
 
 const EMPTY_STATS: AgentPortalStats = {
@@ -79,6 +100,7 @@ const EMPTY_STATS: AgentPortalStats = {
   approved: 0,
   rejected: 0,
   suspended: 0,
+  inactive: 0,
 };
 
 function computeStatsFromList(list: AgentWorkerSummary[]): AgentPortalStats {
@@ -96,6 +118,7 @@ function computeStatsFromList(list: AgentWorkerSummary[]): AgentPortalStats {
     else if (w.status === 'approved') stats.approved += 1;
     else if (w.status === 'rejected') stats.rejected += 1;
     else if (w.status === 'suspended') stats.suspended += 1;
+    else if (w.status === 'inactive') stats.inactive = (stats.inactive ?? 0) + 1;
   }
   return stats;
 }
@@ -149,7 +172,8 @@ export function AgentPage() {
     rawFilter === 'pending_review' ||
     rawFilter === 'needs_docs' ||
     rawFilter === 'approved' ||
-    rawFilter === 'rejected'
+    rawFilter === 'rejected' ||
+    rawFilter === 'inactive'
       ? rawFilter
       : 'all';
 
@@ -164,16 +188,25 @@ export function AgentPage() {
     [searchParams, setSearchParams]
   );
 
-  // نافذة إعادة رفع الصور الآمنة
+  // نافذة إعادة رفع الصور والوثائق الآمنة (وبشكل اختياري السيرة الذاتية/الشهادات للموظف الرسمي)
   const [resubmitTarget, setResubmitTarget] = useState<AgentWorkerSummary | null>(null);
   const [resubmitDocType, setResubmitDocType] = useState<WorkerIdDocType>('national_id');
   const [resubmitFront, setResubmitFront] = useState<string | null>(null);
   const [resubmitBack, setResubmitBack] = useState<string | null>(null);
+  const [resubmitCvFile, setResubmitCvFile] = useState<File | null>(null);
+  const [resubmitCertFiles, setResubmitCertFiles] = useState<File[]>([]);
+  const [resubmitCvMode, setResubmitCvMode] = useState<CvMode>('pdf');
+  const [resubmitCvSummary, setResubmitCvSummary] = useState('');
+  const [resubmitCvExperiences, setResubmitCvExperiences] = useState('');
+  const [resubmitCvCourses, setResubmitCvCourses] = useState('');
+  const [resubmitCvLanguages, setResubmitCvLanguages] = useState('');
   const [resubmitCompressing, setResubmitCompressing] = useState<'front' | 'back' | null>(null);
   const [resubmitBusy, setResubmitBusy] = useState(false);
   const [resubmitError, setResubmitError] = useState('');
   const frontInputRef = useRef<HTMLInputElement | null>(null);
   const backInputRef = useRef<HTMLInputElement | null>(null);
+  const cvInputRef = useRef<HTMLInputElement | null>(null);
+  const certInputRef = useRef<HTMLInputElement | null>(null);
 
   // نافذة إرشاد تثبيت الاختصار (PWA)
   const [pwaHelpOpen, setPwaHelpOpen] = useState(false);
@@ -279,6 +312,13 @@ export function AgentPage() {
     setResubmitDocType(worker.id_doc_type);
     setResubmitFront(null);
     setResubmitBack(null);
+    setResubmitCvFile(null);
+    setResubmitCertFiles([]);
+    setResubmitCvMode('pdf');
+    setResubmitCvSummary('');
+    setResubmitCvExperiences('');
+    setResubmitCvCourses('');
+    setResubmitCvLanguages('');
     setResubmitError('');
   };
 
@@ -287,7 +327,39 @@ export function AgentPage() {
     setResubmitTarget(null);
     setResubmitFront(null);
     setResubmitBack(null);
+    setResubmitCvFile(null);
+    setResubmitCertFiles([]);
+    setResubmitCvSummary('');
+    setResubmitCvExperiences('');
+    setResubmitCvCourses('');
+    setResubmitCvLanguages('');
     setResubmitError('');
+  };
+
+  const handleResubmitCvFile = (file: File | undefined) => {
+    if (!file) return;
+    setResubmitError('');
+    if (file.type !== 'application/pdf') {
+      setResubmitError('ملف السيرة الذاتية يجب أن يكون بصيغة PDF فقط.');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_FILE_BYTES) {
+      setResubmitError('حجم ملف السيرة الذاتية يجب ألا يتجاوز 5 ميجابايت.');
+      return;
+    }
+    setResubmitCvFile(file);
+    if (cvInputRef.current) cvInputRef.current.value = '';
+  };
+
+  const handleResubmitCertFile = (file: File | undefined) => {
+    if (!file) return;
+    setResubmitError('');
+    if (file.size > MAX_UPLOAD_FILE_BYTES) {
+      setResubmitError('حجم الشهادة يجب ألا يتجاوز 5 ميجابايت.');
+      return;
+    }
+    setResubmitCertFiles((prev) => [...prev, file].slice(0, 4));
+    if (certInputRef.current) certInputRef.current.value = '';
   };
 
   const handleResubmitFile = async (
@@ -322,22 +394,56 @@ export function AgentPage() {
     if (!resubmitTarget) return;
     setResubmitError('');
 
+    const isEmpTarget = resubmitTarget.worker_category === 'employee';
     const switchingType = resubmitDocType !== resubmitTarget.id_doc_type;
 
-    if (resubmitDocType === 'passport') {
-      if (!resubmitFront) {
+    const hasStatementData =
+      isEmpTarget &&
+      (resubmitCvMode === 'form' || resubmitCvMode === 'both') &&
+      Boolean(
+        resubmitCvSummary.trim() ||
+          resubmitCvExperiences.trim() ||
+          resubmitCvCourses.trim() ||
+          resubmitCvLanguages.trim()
+      );
+    const statementPayload: CvStatement | null = hasStatementData
+      ? {
+          summary: resubmitCvSummary.trim(),
+          work_experiences: splitLines(resubmitCvExperiences),
+          courses: splitLines(resubmitCvCourses),
+          languages: splitComma(resubmitCvLanguages),
+        }
+      : null;
+
+    if (statementPayload) {
+      const check = checkCvStatementForContactInfo(statementPayload);
+      if (check.blocked) {
+        setResubmitError(check.reason || 'يُمنع كتابة بيانات تواصل داخل البيان الرقمي.');
+        return;
+      }
+    }
+
+    const hasEmpExtras = Boolean(
+      isEmpTarget && (resubmitCvFile || resubmitCertFiles.length > 0 || statementPayload)
+    );
+
+    if (switchingType) {
+      if (resubmitDocType === 'passport' && !resubmitFront) {
         setResubmitError('يرجى رفع صورة صفحة البيانات في جواز السفر.');
         return;
       }
-    } else if (switchingType) {
-      if (!resubmitFront || !resubmitBack) {
+      if (resubmitDocType === 'national_id' && (!resubmitFront || !resubmitBack)) {
         setResubmitError(
           'عند التبديل إلى البطاقة الشخصية يجب رفع الصورتين: الأمامية والخلفية معاً.'
         );
         return;
       }
-    } else if (!resubmitFront && !resubmitBack) {
-      setResubmitError('يرجى اختيار صورة جديدة واحدة على الأقل (أمامية أو خلفية أو كلتاهما).');
+    } else if (!resubmitFront && !resubmitBack && !hasEmpExtras) {
+      setResubmitError(
+        isEmpTarget
+          ? 'يرجى رفع صورة هوية أو ملف CV أو شهادة أو تعبئة البيان الرقمي.'
+          : 'يرجى اختيار صورة جديدة واحدة على الأقل (أمامية أو خلفية أو كلتاهما).'
+      );
       return;
     }
 
@@ -348,6 +454,17 @@ export function AgentPage() {
         id_doc_type: resubmitDocType,
         id_front_file: resubmitFront,
         id_back_file: resubmitDocType === 'national_id' ? resubmitBack : null,
+        ...(isEmpTarget
+          ? {
+              cv_file: resubmitCvFile,
+              certificate_files: resubmitCertFiles.length > 0 ? resubmitCertFiles : undefined,
+              ...(statementPayload
+                ? { cv_mode: resubmitCvMode, cv_statement: statementPayload }
+                : resubmitCvFile
+                  ? { cv_mode: resubmitCvMode }
+                  : {}),
+            }
+          : {}),
       });
 
       // تحديث فوري للبطاقة والإحصاءات دون إعادة تحميل ثقيلة
@@ -368,13 +485,19 @@ export function AgentPage() {
         return updated;
       });
 
-      setToast('تم إرسال الصور الجديدة لفريق عون للمراجعة');
+      setToast('تم إرسال الوثائق الجديدة لفريق عون للمراجعة');
       setResubmitTarget(null);
       setResubmitFront(null);
       setResubmitBack(null);
+      setResubmitCvFile(null);
+      setResubmitCertFiles([]);
+      setResubmitCvSummary('');
+      setResubmitCvExperiences('');
+      setResubmitCvCourses('');
+      setResubmitCvLanguages('');
     } catch (err) {
       setResubmitError(
-        err instanceof Error ? err.message : 'تعذّر إرسال الصور الجديدة حالياً.'
+        err instanceof Error ? err.message : 'تعذّر إرسال الوثائق الجديدة حالياً.'
       );
     } finally {
       setResubmitBusy(false);
@@ -590,10 +713,19 @@ export function AgentPage() {
               </button>
             </div>
 
-            {stats.suspended > 0 && (
-              <p className="mt-2.5 text-center text-[11px] font-bold text-[var(--text-secondary)]">
-                سجلات موقوفة: {stats.suspended}
-              </p>
+            {(stats.suspended > 0 || (stats.inactive ?? 0) > 0) && (
+              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-3 text-[11px] font-bold text-[var(--text-secondary)]">
+                {stats.suspended > 0 && <span>سجلات موقوفة: {stats.suspended}</span>}
+                {(stats.inactive ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => navigateTab('list', { filter: 'inactive' })}
+                    className="underline decoration-dotted hover:text-[var(--text-primary)]"
+                  >
+                    سجلات خاملة: {stats.inactive}
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
@@ -709,6 +841,7 @@ export function AgentPage() {
                   { key: 'needs_docs', label: 'ناقص وثائق' },
                   { key: 'approved', label: 'معتمد' },
                   { key: 'rejected', label: 'مرفوض' },
+                  { key: 'inactive', label: 'خامل' },
                 ] as const
               ).map((chip) => {
                 const active = listFilter === chip.key;
@@ -792,6 +925,16 @@ export function AgentPage() {
                           >
                             {w.gender === 'female' ? 'أنثى' : 'ذكر'}
                           </span>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                              w.worker_category === 'employee'
+                                ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                                : 'bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]'
+                            }`}
+                          >
+                            {w.worker_category === 'employee' && <Briefcase className="h-3 w-3" />}
+                            <span>{w.worker_category === 'employee' ? 'موظف رسمي' : 'حرفي يومي'}</span>
+                          </span>
                         </div>
                         <p className="mt-1 text-xs font-semibold text-[var(--text-secondary)]">
                           {w.trades.length > 0 ? w.trades.join('، ') : 'غير محدد'}
@@ -866,7 +1009,7 @@ export function AgentPage() {
                               className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[var(--brand-primary)] px-3 py-2.5 text-xs font-black text-white transition hover:bg-[var(--brand-primary-hover)] active:scale-95"
                             >
                               <Upload className="h-4 w-4 shrink-0" />
-                              <span>إعادة رفع الصور</span>
+                              <span>{w.worker_category === 'employee' ? 'إعادة رفع الوثائق' : 'إعادة رفع الصور'}</span>
                             </button>
                           )}
 
@@ -1176,6 +1319,149 @@ export function AgentPage() {
                 </div>
               )}
             </div>
+
+            {/* خيارات اختيارية للموظف الرسمي: تحديث السيرة الذاتية / الشهادات / البيان الرقمي */}
+            {resubmitTarget.worker_category === 'employee' && (
+              <div className="space-y-3 rounded-2xl border border-indigo-500/30 bg-indigo-500/6 p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-black text-indigo-700 dark:text-indigo-300">
+                  <FileText className="h-4 w-4" />
+                  <span>تحديث السيرة الذاتية أو الشهادات (اختياري)</span>
+                </div>
+                <p className="text-[10px] font-medium leading-4 text-[var(--text-secondary)]">
+                  لا تُعرض الملفات السابقة أو الراتب المتوقع حفاظاً على الخصوصية. يمكنك رفع ملف CV جديد أو شهادات أو تعبئة البيان الرقمي.
+                </p>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { key: 'pdf', label: 'ملف PDF' },
+                      { key: 'form', label: 'بيان رقمي' },
+                      { key: 'both', label: 'الاثنان' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setResubmitCvMode(opt.key)}
+                      className={`rounded-xl border px-2 py-1.5 text-[10px] font-black transition ${
+                        resubmitCvMode === opt.key
+                          ? 'border-indigo-600 bg-indigo-600 text-white'
+                          : 'border-[var(--border-soft)] bg-[var(--surface-card)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {(resubmitCvMode === 'pdf' || resubmitCvMode === 'both') && (
+                  <div>
+                    <input
+                      ref={cvInputRef}
+                      type="file"
+                      accept="application/pdf"
+                      onChange={(e) => handleResubmitCvFile(e.target.files?.[0])}
+                      className="hidden"
+                    />
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-[11px] font-bold">
+                      <span className="truncate">
+                        {resubmitCvFile ? resubmitCvFile.name : 'إرفاق ملف CV (PDF فقط — 5MB)'}
+                      </span>
+                      <div className="flex shrink-0 gap-1">
+                        {resubmitCvFile && (
+                          <button
+                            type="button"
+                            onClick={() => setResubmitCvFile(null)}
+                            className="rounded-lg bg-rose-500/15 px-2 py-1 text-[10px] font-black text-rose-600"
+                          >
+                            إزالة
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => cvInputRef.current?.click()}
+                          className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[10px] font-black text-white"
+                        >
+                          اختيار
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {(resubmitCvMode === 'form' || resubmitCvMode === 'both') && (
+                  <div className="space-y-2">
+                    <textarea
+                      rows={2}
+                      value={resubmitCvSummary}
+                      onChange={(e) => setResubmitCvSummary(e.target.value)}
+                      placeholder="ملخص مهني جديد (بدون أرقام أو إيميلات أو روابط)..."
+                      className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-[11px] outline-none focus:border-indigo-500"
+                    />
+                    <textarea
+                      rows={2}
+                      value={resubmitCvExperiences}
+                      onChange={(e) => setResubmitCvExperiences(e.target.value)}
+                      placeholder="الخبرات العملية (سطر لكل خبرة)..."
+                      className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-[11px] outline-none focus:border-indigo-500"
+                    />
+                    <textarea
+                      rows={2}
+                      value={resubmitCvCourses}
+                      onChange={(e) => setResubmitCvCourses(e.target.value)}
+                      placeholder="الدورات التدريبية (سطر لكل دورة)..."
+                      className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-[11px] outline-none focus:border-indigo-500"
+                    />
+                    <input
+                      type="text"
+                      value={resubmitCvLanguages}
+                      onChange={(e) => setResubmitCvLanguages(e.target.value)}
+                      placeholder="اللغات (مفصولة بفاصلة)..."
+                      className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-[11px] outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1.5 border-t border-[var(--border-soft)] pt-2">
+                  <input
+                    ref={certInputRef}
+                    type="file"
+                    accept="image/*,application/pdf"
+                    onChange={(e) => handleResubmitCertFile(e.target.files?.[0])}
+                    className="hidden"
+                  />
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                    <span>شهادات ومؤهلات جديدة ({resubmitCertFiles.length}/4)</span>
+                    {resubmitCertFiles.length < 4 && (
+                      <button
+                        type="button"
+                        onClick={() => certInputRef.current?.click()}
+                        className="rounded-lg border border-indigo-500/40 bg-[var(--surface-card)] px-2.5 py-1 text-[10px] font-black text-indigo-700 dark:text-indigo-300"
+                      >
+                        + إضافة شهادة
+                      </button>
+                    )}
+                  </div>
+                  {resubmitCertFiles.map((file, idx) => (
+                    <div
+                      key={`${file.name}-${idx}`}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface-card)] px-2.5 py-1.5 text-[10px] font-bold"
+                    >
+                      <span className="truncate">{file.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setResubmitCertFiles((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="text-rose-600"
+                      >
+                        حذف
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {resubmitError && (
               <div

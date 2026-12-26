@@ -28,7 +28,7 @@ import { OfflineBanner } from './OfflineBanner';
 import { ThemeToggle } from './ThemeToggle';
 import { WorkerBottomNav, type WorkerTabKey } from './WorkerBottomNav';
 
-const VALID_TABS = new Set<WorkerTabKey>(['orders', 'payouts', 'profile', 'account']);
+const VALID_TABS = new Set<WorkerTabKey>(['orders', 'payouts', 'profile', 'notifications', 'account']);
 
 const PREVIEW_STATUS_LABEL: Record<WorkerStatusV2, string> = {
   pending_review: 'قيد المراجعة',
@@ -36,6 +36,7 @@ const PREVIEW_STATUS_LABEL: Record<WorkerStatusV2, string> = {
   approved: 'معتمد',
   rejected: 'مرفوض',
   suspended: 'موقوف',
+  inactive: 'خامل',
 };
 
 function resolveWorkerTab(search: string): WorkerTabKey {
@@ -71,6 +72,7 @@ export function WorkerShell({ children }: WorkerShellProps) {
   );
   const [previewMeta, setPreviewMeta] = useState<AdminPreviewMeta | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [isEmployee, setIsEmployee] = useState(false);
 
   // الاستماع لتغيّر حالة معاينة الإدارة في sessionStorage
   useEffect(() => {
@@ -106,6 +108,7 @@ export function WorkerShell({ children }: WorkerShellProps) {
         const dash = await dataAdapter.getWorkerDashboardData();
         if (!active) return;
         setUnreadCount(dash ? dash.notifications.filter((n) => !n.is_read).length : 0);
+        setIsEmployee(dash?.worker.worker_category === 'employee');
       } catch {
         if (active) {
           setHasWorkerSession(false);
@@ -135,6 +138,7 @@ export function WorkerShell({ children }: WorkerShellProps) {
           .then((dash) => {
             if (active && dash) {
               setUnreadCount(dash.notifications.filter((n) => !n.is_read).length);
+              setIsEmployee(dash.worker.worker_category === 'employee');
             }
           })
           .catch(() => {
@@ -150,6 +154,7 @@ export function WorkerShell({ children }: WorkerShellProps) {
   }, []);
 
   const isAdminPreview = hasAdminSession && rawPreview !== null;
+  const effectiveIsEmployee = isAdminPreview ? Boolean(previewMeta?.isEmployee) : isEmployee;
   const previewState = isAdminPreview ? rawPreview : null;
 
   const exitAdminPreview = useCallback(
@@ -356,8 +361,9 @@ export function WorkerShell({ children }: WorkerShellProps) {
 
         {showBottomNav && (
           <WorkerBottomNav
-            activeTab={activeTab}
+            activeTab={effectiveIsEmployee && (activeTab === 'orders' || activeTab === 'payouts') ? 'profile' : activeTab}
             unreadCount={unreadCount}
+            isEmployee={effectiveIsEmployee}
             onSelectTab={handleSelectTab}
           />
         )}

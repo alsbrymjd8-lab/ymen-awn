@@ -51,6 +51,9 @@ function createLazyDemoAdapter(): DataAdapter {
     getTrades: lazyCall('getTrades') as DataAdapter['getTrades'],
     getSettings: lazyCall('getSettings') as DataAdapter['getSettings'],
     updateSettings: lazyCall('updateSettings') as DataAdapter['updateSettings'],
+    getPublicEmployeesCatalog: lazyCall(
+      'getPublicEmployeesCatalog'
+    ) as DataAdapter['getPublicEmployeesCatalog'],
 
     createOrder: lazyCall('createOrder') as DataAdapter['createOrder'],
     getOrderForCustomer: lazyCall('getOrderForCustomer') as DataAdapter['getOrderForCustomer'],
@@ -63,6 +66,15 @@ function createLazyDemoAdapter(): DataAdapter {
     submitCustomerCompletionAndRating: lazyCall(
       'submitCustomerCompletionAndRating'
     ) as DataAdapter['submitCustomerCompletionAndRating'],
+    getOrderMessagesCustomer: lazyCall(
+      'getOrderMessagesCustomer'
+    ) as DataAdapter['getOrderMessagesCustomer'],
+    sendOrderMessageCustomer: lazyCall(
+      'sendOrderMessageCustomer'
+    ) as DataAdapter['sendOrderMessageCustomer'],
+    submitAccountDeletionRequest: lazyCall(
+      'submitAccountDeletionRequest'
+    ) as DataAdapter['submitAccountDeletionRequest'],
 
     registerWorker: lazyCall('registerWorker') as DataAdapter['registerWorker'],
     getAgentRegisteredWorkers: lazyCall(
@@ -79,7 +91,37 @@ function createLazyDemoAdapter(): DataAdapter {
     ) as DataAdapter['updateWorkerOwnProfile'],
     uploadWorkerAvatar: lazyCall('uploadWorkerAvatar') as DataAdapter['uploadWorkerAvatar'],
     uploadWorkerWorkPhoto: lazyCall('uploadWorkerWorkPhoto') as DataAdapter['uploadWorkerWorkPhoto'],
+    uploadWorkerPortfolioPdf: lazyCall(
+      'uploadWorkerPortfolioPdf'
+    ) as DataAdapter['uploadWorkerPortfolioPdf'],
+    uploadWorkerCv: lazyCall('uploadWorkerCv') as DataAdapter['uploadWorkerCv'],
+    uploadWorkerCertificate: lazyCall(
+      'uploadWorkerCertificate'
+    ) as DataAdapter['uploadWorkerCertificate'],
     workerMarkOrderDone: lazyCall('workerMarkOrderDone') as DataAdapter['workerMarkOrderDone'],
+    workerSubmitQuote: lazyCall('workerSubmitQuote') as DataAdapter['workerSubmitQuote'],
+    workerDeclineQuote: lazyCall('workerDeclineQuote') as DataAdapter['workerDeclineQuote'],
+    workerAdvanceOrderStep: lazyCall(
+      'workerAdvanceOrderStep'
+    ) as DataAdapter['workerAdvanceOrderStep'],
+    workerRequestReactivation: lazyCall(
+      'workerRequestReactivation'
+    ) as DataAdapter['workerRequestReactivation'],
+    workerUpdateAvailabilitySchedule: lazyCall(
+      'workerUpdateAvailabilitySchedule'
+    ) as DataAdapter['workerUpdateAvailabilitySchedule'],
+    workerUpdateEmployeeAvailability: lazyCall(
+      'workerUpdateEmployeeAvailability'
+    ) as DataAdapter['workerUpdateEmployeeAvailability'],
+    workerUpdateEmployeeProfile: lazyCall(
+      'workerUpdateEmployeeProfile'
+    ) as DataAdapter['workerUpdateEmployeeProfile'],
+    getOrderMessagesWorker: lazyCall(
+      'getOrderMessagesWorker'
+    ) as DataAdapter['getOrderMessagesWorker'],
+    sendOrderMessageWorker: lazyCall(
+      'sendOrderMessageWorker'
+    ) as DataAdapter['sendOrderMessageWorker'],
     markNotificationRead: lazyCall('markNotificationRead') as DataAdapter['markNotificationRead'],
     subscribeToWorkerNotifications(workerId, onNotification) {
       let active = true;
@@ -102,6 +144,53 @@ function createLazyDemoAdapter(): DataAdapter {
     adminUpdateWorkerProfile: lazyCall(
       'adminUpdateWorkerProfile'
     ) as DataAdapter['adminUpdateWorkerProfile'],
+    adminGetCandidateWorkers: lazyCall(
+      'adminGetCandidateWorkers'
+    ) as DataAdapter['adminGetCandidateWorkers'],
+    adminGetCustomerLoyaltyStatus: lazyCall(
+      'adminGetCustomerLoyaltyStatus'
+    ) as DataAdapter['adminGetCustomerLoyaltyStatus'],
+    adminIncrementWorkerNoResponse: lazyCall(
+      'adminIncrementWorkerNoResponse'
+    ) as DataAdapter['adminIncrementWorkerNoResponse'],
+    adminResetWorkerNoResponse: lazyCall(
+      'adminResetWorkerNoResponse'
+    ) as DataAdapter['adminResetWorkerNoResponse'],
+    adminConvertWorkerProfileMode: lazyCall(
+      'adminConvertWorkerProfileMode'
+    ) as DataAdapter['adminConvertWorkerProfileMode'],
+    adminListWorkerWarnings: lazyCall(
+      'adminListWorkerWarnings'
+    ) as DataAdapter['adminListWorkerWarnings'],
+    adminAddWorkerWarning: lazyCall(
+      'adminAddWorkerWarning'
+    ) as DataAdapter['adminAddWorkerWarning'],
+    adminResolveWorkerWarning: lazyCall(
+      'adminResolveWorkerWarning'
+    ) as DataAdapter['adminResolveWorkerWarning'],
+    adminGetOrderMessages: lazyCall(
+      'adminGetOrderMessages'
+    ) as DataAdapter['adminGetOrderMessages'],
+    adminSendOrderMessage: lazyCall(
+      'adminSendOrderMessage'
+    ) as DataAdapter['adminSendOrderMessage'],
+    adminListChatViolations: lazyCall(
+      'adminListChatViolations'
+    ) as DataAdapter['adminListChatViolations'],
+    adminMarkChatViolationReviewed: lazyCall(
+      'adminMarkChatViolationReviewed'
+    ) as DataAdapter['adminMarkChatViolationReviewed'],
+    adminListBlockedPhones: lazyCall(
+      'adminListBlockedPhones'
+    ) as DataAdapter['adminListBlockedPhones'],
+    adminBlockPhone: lazyCall('adminBlockPhone') as DataAdapter['adminBlockPhone'],
+    adminUnblockPhone: lazyCall('adminUnblockPhone') as DataAdapter['adminUnblockPhone'],
+    adminListAccountDeletionRequests: lazyCall(
+      'adminListAccountDeletionRequests'
+    ) as DataAdapter['adminListAccountDeletionRequests'],
+    adminUpdateAccountDeletionRequest: lazyCall(
+      'adminUpdateAccountDeletionRequest'
+    ) as DataAdapter['adminUpdateAccountDeletionRequest'],
     changeOwnPasswordWithCurrent: lazyCall(
       'changeOwnPasswordWithCurrent'
     ) as DataAdapter['changeOwnPasswordWithCurrent'],
@@ -128,7 +217,7 @@ function createLazyDemoAdapter(): DataAdapter {
 }
 
 /**
- * محوّل البيانات الموحّد لمنصة عون 2.0.
+ * محوّل البيانات الموحّد لمنصة عون 6.1.
  * يستخدم Supabase تلقائياً عند توفر المفاتيح، وإلا يحمّل محوّل المعاينة المحلي عبر Dynamic import فقط.
  */
 export const dataAdapter: DataAdapter = isSupabaseConfigured

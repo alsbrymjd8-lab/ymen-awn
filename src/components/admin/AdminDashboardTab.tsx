@@ -61,6 +61,7 @@ export function AdminDashboardTab({
       (o) => o.is_emergency && o.status !== 'completed' && o.status !== 'cancelled'
     ).length;
     const newOrders = orders.filter((o) => o.status === 'new').length;
+    const workerQuoted = orders.filter((o) => o.status === 'worker_quoted').length;
     const paymentSubmitted = orders.filter((o) => o.status === 'payment_submitted').length;
     const pendingClosure = orders.filter((o) => o.status === 'pending_admin_review').length;
 
@@ -69,15 +70,18 @@ export function AdminDashboardTab({
       (w) => w.status === 'pending_review' && Boolean(w.docs_resubmitted_at)
     ).length;
     const profileUpdates = workers.filter((w) => w.profile_update_needs_review).length;
+    const reactivationRequests = workers.filter((w) => Boolean(w.reactivation_requested_at)).length;
 
     return {
       openEmergency,
       newOrders,
+      workerQuoted,
       paymentSubmitted,
       pendingClosure,
       pendingProfiles,
       resubmittedDocs,
       profileUpdates,
+      reactivationRequests,
     };
   }, [orders, workers]);
 
@@ -246,6 +250,44 @@ export function AdminDashboardTab({
               تحديثات ملف مهني وصور
             </span>
           </button>
+
+          {/* تسعيرات حرفيين بانتظار الاعتماد */}
+          {attention.workerQuoted > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateOrders({ status: 'worker_quoted' })}
+              className="card-3d flex flex-col items-start gap-1.5 rounded-2xl border border-fuchsia-500/35 bg-fuchsia-500/10 p-3.5 text-right transition hover:scale-[1.01]"
+            >
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-fuchsia-600 text-white">
+                <Clock className="h-4 w-4" />
+              </span>
+              <strong className="text-2xl font-black text-fuchsia-700 dark:text-fuchsia-300">
+                {attention.workerQuoted}
+              </strong>
+              <span className="text-[11px] font-extrabold text-[var(--text-primary)]">
+                تسعيرات حرفيين للاعتماد
+              </span>
+            </button>
+          )}
+
+          {/* طلبات إعادة تفعيل حسابات خاملة */}
+          {attention.reactivationRequests > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateProfiles('reactivation_requested')}
+              className="card-3d flex flex-col items-start gap-1.5 rounded-2xl border border-zinc-500/35 bg-zinc-500/10 p-3.5 text-right transition hover:scale-[1.01]"
+            >
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-700 text-white">
+                <RefreshCw className="h-4 w-4" />
+              </span>
+              <strong className="text-2xl font-black text-zinc-700 dark:text-zinc-200">
+                {attention.reactivationRequests}
+              </strong>
+              <span className="text-[11px] font-extrabold text-[var(--text-primary)]">
+                طلبات إعادة تفعيل
+              </span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -287,7 +329,7 @@ export function AdminDashboardTab({
         </div>
 
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-          {/* الكتلة الأولى — ملخص عمولات عون (دخل المنصة فقط) */}
+          {/* الكتلة الأولى — إيرادات ودخل منصة «عون» */}
           <article className="card-3d space-y-3.5 rounded-3xl border-2 border-[var(--brand-primary)]/40 bg-[var(--surface-card)] p-4 sm:p-5">
             <div className="flex items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-3">
               <div className="flex items-center gap-2.5">
@@ -296,10 +338,10 @@ export function AdminDashboardTab({
                 </span>
                 <div>
                   <h3 className="text-sm font-black text-[var(--brand-primary)] dark:text-[var(--brand-accent)] sm:text-base">
-                    ملخص عمولات عون (دخل المنصة)
+                    1) إيرادات ودخل منصة «عون»
                   </h3>
                   <p className="text-[11px] font-bold text-[var(--text-secondary)]">
-                    صافي عمولة المنصة فقط — لا تشمل أجور مقدّمي الخدمة
+                    صافي عمولات المنصة فقط — لا تشمل أجور الحرفيين أو رواتب الموظفين
                   </p>
                 </div>
               </div>
@@ -308,17 +350,20 @@ export function AdminDashboardTab({
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <div className="rounded-2xl bg-[var(--brand-primary-soft)] p-3.5">
                 <span className="block text-[11px] font-bold text-[var(--text-secondary)]">
-                  عمولات الطلبات المكتملة (الفعلي)
+                  صافي دخل منصة «عون» (مكتمل)
                 </span>
                 <strong className="mt-1 block text-2xl font-black text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
-                  {formatYerAmount(finance.completedCommissions)}{' '}
+                  {formatYerAmount(finance.netPlatformIncome)}{' '}
                   <span className="text-xs font-extrabold">ر.ي</span>
                 </strong>
+                <span className="mt-0.5 block text-[10px] font-bold text-[var(--text-secondary)]">
+                  {finance.completedOrdersCount} طلبات مكتملة في الفترة
+                </span>
               </div>
 
               <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] p-3.5">
                 <span className="block text-[11px] font-bold text-[var(--text-secondary)]">
-                  عمولات تقديرية (مؤكد / قيد الإغلاق)
+                  عمولات تقديرية (نشطة)
                 </span>
                 <strong className="mt-1 block text-xl font-black text-[var(--text-primary)]">
                   {formatYerAmount(finance.estimatedActiveCommissions)}{' '}
@@ -326,21 +371,46 @@ export function AdminDashboardTab({
                 </strong>
                 <span className="mt-0.5 block text-[10px] font-bold text-[var(--text-secondary)]">
                   {finance.activePricedOrdersCount} طلبات نشطة مسعّرة
+                  {finance.activeEmployeeB2bCommissions > 0
+                    ? ` (منها ${formatYerAmount(finance.activeEmployeeB2bCommissions)} ر.ي B2B)`
+                    : ''}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center justify-between rounded-2xl bg-[var(--surface-bg)] px-3.5 py-2.5 text-xs font-bold">
-              <span className="text-[var(--text-secondary)]">
-                عدد الطلبات المكتملة في الفترة:
-              </span>
-              <strong className="text-sm font-black text-[var(--text-primary)]">
-                {finance.completedOrdersCount} طلب
-              </strong>
+            <div className="space-y-1.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] p-3 text-xs font-bold">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">عمولة العملاء (الطلبات العادية):</span>
+                <span className="text-[var(--text-primary)]">{formatYerAmount(finance.customerNormalCommissions)} ر.ي</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">عمولة الطوارئ:</span>
+                <span className="text-[var(--brand-emergency)]">{formatYerAmount(finance.emergencyCommissions)} ر.ي</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">عمولة الحرفيين بدون لوحة (no_dashboard):</span>
+                <span className="text-[var(--text-primary)]">{formatYerAmount(finance.workerNoDashboardCommissions)} ر.ي</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">عمولة توظيف الشركات (B2B):</span>
+                <span className="text-indigo-700 dark:text-indigo-300">{formatYerAmount(finance.employeeB2bCommissions)} ر.ي</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--border-soft)] pt-1.5">
+                <span className="text-rose-700 dark:text-rose-300">ناقص: خصومات الولاء المطبّقة:</span>
+                <span className="text-rose-700 dark:text-rose-300">
+                  − {formatYerAmount(finance.totalLoyaltyDiscounts)} ر.ي
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--border-soft)] pt-1.5 text-sm font-black">
+                <span className="text-[var(--text-primary)]">صافي دخل منصة «عون»:</span>
+                <span className="text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                  {formatYerAmount(finance.netPlatformIncome)} ر.ي
+                </span>
+              </div>
             </div>
           </article>
 
-          {/* الكتلة الثانية — ملخص مستحقات مقدّمي الخدمة (أمانات وأجور) */}
+          {/* الكتلة الثانية — أمانات ومستحقات مقدّمي الخدمة (ليست دخلاً للمنصة) */}
           <article className="card-3d space-y-3.5 rounded-3xl border-2 border-[#22252A]/45 bg-[var(--surface-card)] p-4 dark:border-slate-500/45 sm:p-5">
             <div className="flex items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-3">
               <div className="flex items-center gap-2.5">
@@ -349,10 +419,10 @@ export function AdminDashboardTab({
                 </span>
                 <div>
                   <h3 className="text-sm font-black text-[var(--text-primary)] sm:text-base">
-                    ملخص مستحقات مقدّمي الخدمة (أمانات وأجور)
+                    2) أمانات ومستحقات مقدّمي الخدمة
                   </h3>
                   <p className="text-[11px] font-bold text-[var(--text-secondary)]">
-                    أموال وأجور مقدّمي الخدمة — معزولة تماماً عن دخل المنصة
+                    ليست دخلاً للمنصة — الطلبات اليومية فقط (تُستثنى رواتب B2B)
                   </p>
                 </div>
               </div>
@@ -386,6 +456,27 @@ export function AdminDashboardTab({
               </div>
             </div>
 
+            <div className="space-y-1.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] p-3 text-xs font-bold">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">مكافآت سرعة الطوارئ اليدوية:</span>
+                <span className="text-emerald-700 dark:text-emerald-300">
+                  + {formatYerAmount(finance.totalEmergencySpeedBonuses)} ر.ي
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">خصومات الإنذارات:</span>
+                <span className="text-rose-700 dark:text-rose-300">
+                  − {formatYerAmount(finance.totalWarningDeductions)} ر.ي
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">رسوم الحوالات المخصومة من الأجور:</span>
+                <span className="text-[var(--text-primary)]">
+                  − {formatYerAmount(finance.totalTransferFees)} ر.ي
+                </span>
+              </div>
+            </div>
+
             {/* سطر مرجعي منفصل للطلبات الملغاة (إن وُجدت) */}
             {finance.cancelledOrdersCount > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-500/25 bg-rose-500/8 px-3.5 py-2.5 text-[11px] font-bold">
@@ -404,7 +495,7 @@ export function AdminDashboardTab({
         </div>
 
         <p className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-4 py-2.5 text-center text-[11px] font-extrabold text-[var(--text-secondary)]">
-          عمولات عون معزولة محاسبياً عن مستحقات مقدّمي الخدمة ولا يُدمج الرقمَين.
+          عمولات عون معزولة محاسبياً عن أمانات مقدّمي الخدمة، ورواتب التوظيف (B2B) لا تمر عبر المنصة.
         </p>
       </section>
 

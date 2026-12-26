@@ -1,5 +1,7 @@
 import { requireSupabase } from '../lib/supabase';
 import type {
+  AccountDeletionRequestRecord,
+  AccountDeletionStatus,
   AdminManageUserAction,
   AdminManageUserResult,
   AdminOrderUpdateInput,
@@ -12,25 +14,38 @@ import type {
   AgentWorkerSummary,
   AppSettings,
   AuthSession,
+  BlockedPhoneRecord,
+  CandidateWorkerView,
+  ChatViolationRecord,
   CreatedOrderReceipt,
   CreateOrderV2Input,
+  CustomerLoyaltyStatus,
   CustomerOrderTrackingView,
   DataAdapter,
   District,
+  EmployeeAvailabilityStatus,
   Governorate,
+  OrderMessageRecord,
   OrderRecord,
   Profile,
+  PublicEmployeeCatalogItem,
   RegisterWorkerV2Input,
+  SendOrderMessageResult,
   StorageBucketName,
+  SubmitAccountDeletionInput,
+  SubmitAccountDeletionResult,
   Trade,
   TradeCategory,
   UpdateAppSettingsInput,
   UserRole,
+  WeeklyAvailability,
   WorkerDashboardData,
   WorkerNotification,
+  WorkerProfileMode,
   WorkerRecord,
   WorkerSelfUpdateInput,
   WorkerStatusV2,
+  WorkerWarningRecord,
 } from '../types';
 import {
   canonicalYemeniPhone,
@@ -38,7 +53,24 @@ import {
   normalizeUsername,
   resolveAuthEmail,
 } from '../utils/authIdentity';
-import { MAX_WORKER_BIO_LENGTH } from '../utils/constants';
+import {
+  ALLOWED_CERTIFICATE_MIME_TYPES,
+  ALLOWED_IMAGE_MIME_TYPES,
+  ALLOWED_PDF_MIME_TYPES,
+  DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_TYPE,
+  DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_VALUE,
+  DEFAULT_CUSTOMER_NORMAL_COMMISSION_TYPE,
+  DEFAULT_CUSTOMER_NORMAL_COMMISSION_VALUE,
+  DEFAULT_EMPLOYEE_COMMISSION_TYPE,
+  DEFAULT_EMPLOYEE_COMMISSION_VALUE,
+  DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD,
+  DEFAULT_LOYALTY_DISCOUNT_CAP,
+  DEFAULT_LOYALTY_ORDERS_THRESHOLD,
+  DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_TYPE,
+  DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_VALUE,
+  MAX_UPLOAD_FILE_BYTES,
+  MAX_WORKER_BIO_LENGTH,
+} from '../utils/constants';
 
 const INACTIVE_ACCOUNT_MSG = 'هذا الحساب موقوف حالياً، يرجى التواصل مع إدارة عون.';
 const PROFILE_SELECT_COLS =
@@ -54,6 +86,119 @@ function computeEmptyAgentStats(): AgentPortalStats {
     approved: 0,
     rejected: 0,
     suspended: 0,
+    inactive: 0,
+  };
+}
+
+function toNumOrNull(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizeSettingsRow(row: Record<string, unknown>): AppSettings {
+  return {
+    ...(row as unknown as AppSettings),
+    customer_normal_commission_type:
+      row.customer_normal_commission_type === 'fixed'
+        ? 'fixed'
+        : DEFAULT_CUSTOMER_NORMAL_COMMISSION_TYPE,
+    customer_normal_commission_value:
+      toNumOrNull(row.customer_normal_commission_value) ??
+      DEFAULT_CUSTOMER_NORMAL_COMMISSION_VALUE,
+    worker_no_dashboard_commission_type:
+      row.worker_no_dashboard_commission_type === 'fixed'
+        ? 'fixed'
+        : DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_TYPE,
+    worker_no_dashboard_commission_value:
+      toNumOrNull(row.worker_no_dashboard_commission_value) ??
+      DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_VALUE,
+    customer_emergency_commission_type:
+      row.customer_emergency_commission_type === 'fixed'
+        ? 'fixed'
+        : DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_TYPE,
+    customer_emergency_commission_value:
+      toNumOrNull(row.customer_emergency_commission_value) ??
+      DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_VALUE,
+    employee_commission_type:
+      row.employee_commission_type === 'percentage'
+        ? 'percentage'
+        : DEFAULT_EMPLOYEE_COMMISSION_TYPE,
+    employee_commission_value:
+      toNumOrNull(row.employee_commission_value) ?? DEFAULT_EMPLOYEE_COMMISSION_VALUE,
+    emergency_enabled: row.emergency_enabled !== false,
+    loyalty_orders_threshold:
+      toNumOrNull(row.loyalty_orders_threshold) ?? DEFAULT_LOYALTY_ORDERS_THRESHOLD,
+    loyalty_discount_cap:
+      toNumOrNull(row.loyalty_discount_cap) ?? DEFAULT_LOYALTY_DISCOUNT_CAP,
+    inactivity_no_response_threshold:
+      toNumOrNull(row.inactivity_no_response_threshold) ??
+      DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD,
+  };
+}
+
+function normalizeWorkerRow(row: Record<string, unknown>): WorkerRecord {
+  const raw = row as unknown as WorkerRecord;
+  return {
+    ...raw,
+    experience_years: Number(raw.experience_years ?? 0),
+    completed_orders_count: Number(raw.completed_orders_count ?? 0),
+    avg_rating: Number(raw.avg_rating ?? 0),
+    worker_category: raw.worker_category === 'employee' ? 'employee' : 'craftsman',
+    profile_mode:
+      raw.profile_mode === 'with_dashboard' || raw.profile_mode === 'no_dashboard'
+        ? raw.profile_mode
+        : raw.auth_user_id
+          ? 'with_dashboard'
+          : 'no_dashboard',
+    is_read_only_mode: Boolean(raw.is_read_only_mode),
+    accepts_emergency: Boolean(raw.accepts_emergency),
+    portfolio_pdf_paths: Array.isArray(raw.portfolio_pdf_paths)
+      ? raw.portfolio_pdf_paths
+      : [],
+    expected_salary: toNumOrNull(raw.expected_salary),
+    employee_skills: Array.isArray(raw.employee_skills) ? raw.employee_skills : [],
+    certificate_paths: Array.isArray(raw.certificate_paths) ? raw.certificate_paths : [],
+    employee_availability_status:
+      raw.employee_availability_status === 'hired' ? 'hired' : 'available',
+    warnings_count: Number(raw.warnings_count ?? 0),
+    no_response_count: Number(raw.no_response_count ?? 0),
+  };
+}
+
+function normalizeOrderRow(row: Record<string, unknown>): OrderRecord {
+  const raw = row as unknown as OrderRecord;
+  return {
+    ...raw,
+    order_type: raw.order_type === 'employee' ? 'employee' : 'daily',
+    preferred_time_mode: raw.preferred_time_mode === 'manual' ? 'manual' : 'preset',
+    is_remote_service: Boolean(raw.is_remote_service),
+    show_gps_to_worker: Boolean(raw.show_gps_to_worker),
+    customer_lat: toNumOrNull(raw.customer_lat),
+    customer_lng: toNumOrNull(raw.customer_lng),
+    customer_budget_estimate: toNumOrNull(raw.customer_budget_estimate),
+    declined_worker_ids: Array.isArray(raw.declined_worker_ids)
+      ? raw.declined_worker_ids
+      : [],
+    worker_wage: toNumOrNull(raw.worker_wage),
+    commission_amount: toNumOrNull(raw.commission_amount),
+    final_price: toNumOrNull(raw.final_price),
+    cancellation_fee: toNumOrNull(raw.cancellation_fee),
+    refund_amount: toNumOrNull(raw.refund_amount),
+    customer_commission_rate_snapshot: toNumOrNull(raw.customer_commission_rate_snapshot),
+    customer_commission_base_snapshot: toNumOrNull(raw.customer_commission_base_snapshot),
+    customer_commission_snapshot: toNumOrNull(raw.customer_commission_snapshot),
+    worker_commission_rate_snapshot: toNumOrNull(raw.worker_commission_rate_snapshot),
+    worker_commission_snapshot: toNumOrNull(raw.worker_commission_snapshot),
+    loyalty_discount_applied: Boolean(raw.loyalty_discount_applied),
+    loyalty_discount_amount: toNumOrNull(raw.loyalty_discount_amount) ?? 0,
+    emergency_speed_bonus: toNumOrNull(raw.emergency_speed_bonus) ?? 0,
+    warning_deduction_amount: toNumOrNull(raw.warning_deduction_amount) ?? 0,
+    transfer_fee_amount: toNumOrNull(raw.transfer_fee_amount) ?? 0,
+    proposed_salary: toNumOrNull(raw.proposed_salary),
+    agreed_salary: toNumOrNull(raw.agreed_salary),
+    cv_unlocked_after_payment: Boolean(raw.cv_unlocked_after_payment),
+    no_refund_policy_accepted: Boolean(raw.no_refund_policy_accepted),
   };
 }
 
@@ -69,19 +214,17 @@ async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
   return response.blob();
 }
 
-const ALLOWED_UPLOAD_IMAGE_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-]);
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+type UploadKind = 'image' | 'pdf' | 'certificate';
+
+const ALLOWED_IMAGE_SET = new Set<string>(ALLOWED_IMAGE_MIME_TYPES);
+const ALLOWED_PDF_SET = new Set<string>(ALLOWED_PDF_MIME_TYPES);
+const ALLOWED_CERT_SET = new Set<string>(ALLOWED_CERTIFICATE_MIME_TYPES);
 
 async function uploadToPrivateBucket(
   bucket: StorageBucketName,
   folder: string,
-  fileInput: File | Blob | string | null | undefined
+  fileInput: File | Blob | string | null | undefined,
+  kind: UploadKind = 'image'
 ): Promise<string | null> {
   if (!fileInput) return null;
   if (typeof fileInput === 'string' && !fileInput.startsWith('data:')) {
@@ -90,28 +233,44 @@ async function uploadToPrivateBucket(
 
   const client = requireSupabase();
   let blob: Blob;
-  let ext = 'jpg';
+  let ext = kind === 'pdf' ? 'pdf' : 'jpg';
 
   if (typeof fileInput === 'string') {
     blob = await dataUrlToBlob(fileInput);
-    const mimeMatch = fileInput.match(/^data:image\/([a-zA-Z0-9+]+);/);
-    if (mimeMatch) ext = mimeMatch[1] === 'jpeg' ? 'jpg' : mimeMatch[1];
+    const pdfMatch = fileInput.match(/^data:application\/pdf;/);
+    const imgMatch = fileInput.match(/^data:image\/([a-zA-Z0-9+]+);/);
+    if (pdfMatch) ext = 'pdf';
+    else if (imgMatch) ext = imgMatch[1] === 'jpeg' ? 'jpg' : imgMatch[1];
   } else {
     blob = fileInput;
     if (fileInput instanceof File && fileInput.name.includes('.')) {
-      ext = fileInput.name.split('.').pop()?.toLowerCase() ?? 'jpg';
+      ext = fileInput.name.split('.').pop()?.toLowerCase() ?? ext;
+    } else if (blob.type === 'application/pdf') {
+      ext = 'pdf';
     } else if (blob.type.startsWith('image/')) {
       const sub = blob.type.split('/')[1];
       ext = sub === 'jpeg' ? 'jpg' : sub || 'jpg';
     }
   }
 
-  const mimeType = (blob.type || 'image/jpeg').toLowerCase();
-  if (!ALLOWED_UPLOAD_IMAGE_TYPES.has(mimeType)) {
+  const mimeType = (
+    blob.type || (ext === 'pdf' ? 'application/pdf' : 'image/jpeg')
+  ).toLowerCase();
+
+  if (kind === 'pdf') {
+    if (!ALLOWED_PDF_SET.has(mimeType) || ext !== 'pdf') {
+      throw new Error('صيغة الملف غير مدعومة. يرجى رفع ملف PDF فقط.');
+    }
+  } else if (kind === 'certificate') {
+    if (!ALLOWED_CERT_SET.has(mimeType)) {
+      throw new Error('صيغة الشهادة غير مدعومة. يُسمح بـ PDF أو JPG أو PNG أو WebP.');
+    }
+  } else if (!ALLOWED_IMAGE_SET.has(mimeType)) {
     throw new Error('صيغة الملف غير مدعومة. يرجى رفع صورة (JPG أو PNG أو WebP).');
   }
-  if (blob.size > MAX_UPLOAD_BYTES) {
-    throw new Error('حجم الصورة يتجاوز الحد المسموح (5 ميجابايت).');
+
+  if (blob.size > MAX_UPLOAD_FILE_BYTES) {
+    throw new Error('حجم الملف يتجاوز الحد المسموح (5 ميجابايت).');
   }
 
   const path = `${folder}/${randomPathSegment()}.${ext}`;
@@ -309,7 +468,7 @@ export const supabaseAdapter: DataAdapter = {
     const client = requireSupabase();
     let query = client
       .from('trade_categories')
-      .select('id, name, icon_name, is_active, sort_order')
+      .select('id, name, icon_name, is_remote_allowed, is_active, sort_order')
       .order('sort_order', { ascending: true });
     if (!includeInactive) query = query.eq('is_active', true);
 
@@ -319,6 +478,7 @@ export const supabaseAdapter: DataAdapter = {
       id: row.id,
       name: row.name,
       icon_name: row.icon_name || 'briefcase',
+      is_remote_allowed: Boolean(row.is_remote_allowed),
       is_active: row.is_active !== false,
       sort_order: row.sort_order ?? 0,
     })) as TradeCategory[];
@@ -328,7 +488,9 @@ export const supabaseAdapter: DataAdapter = {
     const client = requireSupabase();
     let query = client
       .from('trades')
-      .select('id, category_id, name, search_keywords, is_featured, is_active, sort_order')
+      .select(
+        'id, category_id, name, search_keywords, is_remote_allowed, is_featured, is_active, sort_order'
+      )
       .order('sort_order', { ascending: true });
     if (categoryId) query = query.eq('category_id', categoryId);
     if (!includeInactive) query = query.eq('is_active', true);
@@ -340,6 +502,7 @@ export const supabaseAdapter: DataAdapter = {
       category_id: row.category_id,
       name: row.name,
       search_keywords: Array.isArray(row.search_keywords) ? row.search_keywords : [],
+      is_remote_allowed: Boolean(row.is_remote_allowed),
       is_featured: Boolean(row.is_featured),
       is_active: row.is_active !== false,
       sort_order: row.sort_order ?? 0,
@@ -354,7 +517,7 @@ export const supabaseAdapter: DataAdapter = {
       .eq('id', 1)
       .single();
     if (error) throw new Error(error.message);
-    return data as AppSettings;
+    return normalizeSettingsRow(data as Record<string, unknown>);
   },
 
   async updateSettings(patch: UpdateAppSettingsInput): Promise<AppSettings> {
@@ -366,13 +529,20 @@ export const supabaseAdapter: DataAdapter = {
       .select('*')
       .single();
     if (error) throw new Error(error.message);
-    const updated = data as AppSettings;
+    const updated = normalizeSettingsRow(data as Record<string, unknown>);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('awn-settings-updated', { detail: updated })
       );
     }
     return updated;
+  },
+
+  async getPublicEmployeesCatalog(): Promise<PublicEmployeeCatalogItem[]> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('get_public_employees_catalog');
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) ? (data as PublicEmployeeCatalogItem[]) : [];
   },
 
   // ---------------- Public / Customer Orders & RPCs ----------------
@@ -399,6 +569,27 @@ export const supabaseAdapter: DataAdapter = {
       p_is_emergency: Boolean(input.is_emergency),
       p_order_photo_path: orderPhotoPath,
       p_preferred_worker_gender: input.preferred_worker_gender ?? 'any',
+      p_order_type: input.order_type ?? 'daily',
+      p_preferred_time_mode: input.preferred_time_mode ?? 'preset',
+      p_preferred_date: input.preferred_date ?? null,
+      p_preferred_time_manual: input.preferred_time_manual?.trim() || null,
+      p_preferred_time_note: input.preferred_time_note?.trim() || null,
+      p_customer_lat: input.customer_lat ?? null,
+      p_customer_lng: input.customer_lng ?? null,
+      p_customer_budget_estimate: input.customer_budget_estimate ?? null,
+      p_terms_accepted: Boolean(input.terms_accepted),
+      p_privacy_accepted: Boolean(input.privacy_accepted),
+      p_company_name: input.company_name?.trim() || null,
+      p_company_contact_person: input.company_contact_person?.trim() || null,
+      p_requested_job_title: input.requested_job_title?.trim() || null,
+      p_requested_specialization: input.requested_specialization?.trim() || null,
+      p_requested_experience_years: input.requested_experience_years ?? null,
+      p_requested_education: input.requested_education?.trim() || null,
+      p_requested_work_schedule: input.requested_work_schedule ?? null,
+      p_proposed_salary: input.proposed_salary ?? null,
+      p_work_location_text: input.work_location_text?.trim() || null,
+      p_no_refund_policy_accepted: Boolean(input.no_refund_policy_accepted),
+      p_assigned_worker_id: input.assigned_worker_id ?? null,
     });
 
     if (error) throw new Error(error.message);
@@ -495,6 +686,53 @@ export const supabaseAdapter: DataAdapter = {
     return Boolean(data);
   },
 
+  async getOrderMessagesCustomer(
+    orderCode: string,
+    trackingToken: string,
+    phone = ''
+  ): Promise<OrderMessageRecord[]> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('get_order_messages_customer', {
+      p_order_code: orderCode.trim().toUpperCase(),
+      p_tracking_token: trackingToken.trim(),
+      p_phone: phone.trim() ? canonicalYemeniPhone(phone) : '',
+    });
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) ? (data as OrderMessageRecord[]) : [];
+  },
+
+  async sendOrderMessageCustomer(
+    orderCode: string,
+    trackingToken: string,
+    body: string,
+    phone = ''
+  ): Promise<SendOrderMessageResult> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('send_order_message_customer', {
+      p_order_code: orderCode.trim().toUpperCase(),
+      p_tracking_token: trackingToken.trim(),
+      p_body: body,
+      p_phone: phone.trim() ? canonicalYemeniPhone(phone) : '',
+    });
+    if (error) throw new Error(error.message);
+    return (data as SendOrderMessageResult) ?? { ok: false, blocked: false };
+  },
+
+  async submitAccountDeletionRequest(
+    input: SubmitAccountDeletionInput
+  ): Promise<SubmitAccountDeletionResult> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('submit_account_deletion_request', {
+      p_requester_type: input.requester_type,
+      p_full_name: input.full_name.trim(),
+      p_phone: canonicalYemeniPhone(input.phone),
+      p_reason: input.reason?.trim() || null,
+      p_worker_id: input.worker_id ?? null,
+    });
+    if (error) throw new Error(error.message);
+    return data as SubmitAccountDeletionResult;
+  },
+
   // ---------------- Workers ----------------
   async registerWorker(
     input: RegisterWorkerV2Input
@@ -527,33 +765,70 @@ export const supabaseAdapter: DataAdapter = {
         if (err instanceof Error && err.message.includes('مسجّل مسبقاً')) {
           throw err;
         }
-        // استمرار آمن إذا لم تُنفَّذ دالة الفحص على قاعدة أقدم
       }
     }
 
-    // 2) رفع جميع الصور والوثائق قبل إنشاء حساب auth.users حتى لا يبقى حساب عالقاً إذا انقطع الإنترنت
+    // 2) رفع جميع الصور والوثائق والملفات قبل إنشاء حساب auth.users
     const frontFolder = agentFolderPrefix ? `${agentFolderPrefix}/id-front` : 'id-front';
     const backFolder = agentFolderPrefix ? `${agentFolderPrefix}/id-back` : 'id-back';
     const workFolder = agentFolderPrefix ? `${agentFolderPrefix}/work-photos` : 'work-photos';
+    const portfolioPdfFolder = agentFolderPrefix
+      ? `${agentFolderPrefix}/portfolio-pdfs`
+      : 'portfolio-pdfs';
+    const cvFolder = agentFolderPrefix ? `${agentFolderPrefix}/cv` : 'cv';
+    const certFolder = agentFolderPrefix
+      ? `${agentFolderPrefix}/certificates`
+      : 'certificates';
 
     const idFrontPath = await uploadToPrivateBucket(
       'worker-docs',
       frontFolder,
-      input.id_front_file
+      input.id_front_file,
+      'image'
     );
     const idBackPath = await uploadToPrivateBucket(
       'worker-docs',
       backFolder,
-      input.id_back_file
+      input.id_back_file,
+      'image'
     );
     const avatarPath = isAgentRegistration
       ? null
-      : await uploadToPrivateBucket('worker-docs', 'avatars', input.avatar_file);
+      : await uploadToPrivateBucket('worker-docs', 'avatars', input.avatar_file, 'image');
 
     const workPhotoPaths: string[] = [];
     for (const item of (input.work_photo_files ?? []).slice(0, 6)) {
-      const path = await uploadToPrivateBucket('worker-docs', workFolder, item);
+      const path = await uploadToPrivateBucket('worker-docs', workFolder, item, 'image');
       if (path) workPhotoPaths.push(path);
+    }
+
+    const portfolioPdfPaths: string[] = [];
+    for (const item of (input.portfolio_pdf_files ?? []).slice(0, 6)) {
+      const path = await uploadToPrivateBucket(
+        'worker-docs',
+        portfolioPdfFolder,
+        item,
+        'pdf'
+      );
+      if (path) portfolioPdfPaths.push(path);
+    }
+
+    const cvPath = await uploadToPrivateBucket(
+      'worker-docs',
+      cvFolder,
+      input.cv_file,
+      'pdf'
+    );
+
+    const certificatePaths: string[] = [];
+    for (const item of (input.certificate_files ?? []).slice(0, 10)) {
+      const path = await uploadToPrivateBucket(
+        'worker-docs',
+        certFolder,
+        item,
+        'certificate'
+      );
+      if (path) certificatePaths.push(path);
     }
 
     // 3) إنشاء حساب الدخول الاختياري (للتسجيل الذاتي فقط — المندوب لا يُنشئ كلمة سر أبداً)
@@ -590,11 +865,15 @@ export const supabaseAdapter: DataAdapter = {
     }
 
     const clientWorkerId = randomPathSegment();
+    const workerCategory = input.worker_category === 'employee' ? 'employee' : 'craftsman';
     const insertPayload = {
       ...(isAgentRegistration ? { id: clientWorkerId } : {}),
       auth_user_id: authUserId,
       full_name: input.full_name.trim(),
       gender: input.gender,
+      worker_category: workerCategory,
+      profile_mode:
+        !isAgentRegistration && authUserId ? 'with_dashboard' : 'no_dashboard',
       trade_ids: input.trade_ids,
       trades_custom: (input.trades_custom ?? []).map((t) => t.trim()).filter(Boolean),
       experience_years: Math.max(0, Math.round(input.experience_years || 0)),
@@ -613,6 +892,22 @@ export const supabaseAdapter: DataAdapter = {
       avatar_path: avatarPath,
       bio: isAgentRegistration ? null : input.bio?.trim().slice(0, MAX_WORKER_BIO_LENGTH) || null,
       work_photo_paths: workPhotoPaths,
+      portfolio_pdf_paths: portfolioPdfPaths,
+      weekly_availability: input.weekly_availability ?? null,
+      accepts_emergency: Boolean(input.accepts_emergency),
+      job_title: input.job_title?.trim() || null,
+      specialization: input.specialization?.trim() || null,
+      education_degree: input.education_degree?.trim() || null,
+      education_institution: input.education_institution?.trim() || null,
+      expected_salary: input.expected_salary ?? null,
+      work_schedule_type: input.work_schedule_type ?? null,
+      employee_skills: (input.employee_skills ?? []).map((s) => s.trim()).filter(Boolean),
+      cv_path: cvPath,
+      cv_mode: input.cv_mode ?? (cvPath ? 'pdf' : input.cv_statement ? 'form' : 'pdf'),
+      cv_statement: input.cv_statement ?? null,
+      certificate_paths: certificatePaths,
+      terms_accepted: Boolean(input.terms_accepted),
+      privacy_accepted: Boolean(input.privacy_accepted),
       status: 'pending_review',
       registered_by_agent_id: input.registered_by_agent_id ?? null,
       registered_by_agent_name: input.registered_by_agent_name ?? null,
@@ -667,17 +962,46 @@ export const supabaseAdapter: DataAdapter = {
       throw new Error('يرجى تسجيل الدخول كمندوب نشط أولاً.');
     }
 
-    const prefix = `agent-uploads/${userData.user.id}/resubmit`;
+    const basePrefix = `agent-uploads/${userData.user.id}`;
     const newFrontPath = input.id_front_file
-      ? await uploadToPrivateBucket('worker-docs', `${prefix}/front`, input.id_front_file)
+      ? await uploadToPrivateBucket(
+          'worker-docs',
+          `${basePrefix}/resubmit-front`,
+          input.id_front_file,
+          'image'
+        )
       : null;
     const newBackPath =
       input.id_doc_type === 'national_id' && input.id_back_file
-        ? await uploadToPrivateBucket('worker-docs', `${prefix}/back`, input.id_back_file)
+        ? await uploadToPrivateBucket(
+            'worker-docs',
+            `${basePrefix}/resubmit-back`,
+            input.id_back_file,
+            'image'
+          )
         : null;
+    const newCvPath = input.cv_file
+      ? await uploadToPrivateBucket(
+          'worker-docs',
+          `${basePrefix}/cv`,
+          input.cv_file,
+          'pdf'
+        )
+      : null;
 
-    if (!newFrontPath && !newBackPath) {
-      throw new Error('يرجى رفع صورة واحدة جديدة على الأقل قبل الإرسال.');
+    const newCertPaths: string[] = [];
+    for (const item of (input.certificate_files ?? []).slice(0, 10)) {
+      const path = await uploadToPrivateBucket(
+        'worker-docs',
+        `${basePrefix}/certificates`,
+        item,
+        'certificate'
+      );
+      if (path) newCertPaths.push(path);
+    }
+
+    if (!newFrontPath && !newBackPath && !newCvPath && newCertPaths.length === 0 && !input.cv_statement) {
+      throw new Error('يرجى رفع وثيقة أو ملف أو تحديث البيان الرقمي قبل الإرسال.');
     }
 
     const { data, error } = await client.rpc('agent_resubmit_worker_docs', {
@@ -685,6 +1009,10 @@ export const supabaseAdapter: DataAdapter = {
       p_id_doc_type: input.id_doc_type,
       p_id_front_path: newFrontPath,
       p_id_back_path: newBackPath,
+      p_cv_path: newCvPath,
+      p_certificate_paths: newCertPaths.length > 0 ? newCertPaths : null,
+      p_cv_mode: input.cv_mode ?? null,
+      p_cv_statement: input.cv_statement ?? null,
     });
     if (error) throw new Error(error.message);
 
@@ -725,6 +1053,15 @@ export const supabaseAdapter: DataAdapter = {
     if (patch.work_photo_paths !== undefined) {
       allowedPatch.work_photo_paths = patch.work_photo_paths.slice(0, 6);
     }
+    if (patch.portfolio_pdf_paths !== undefined) {
+      allowedPatch.portfolio_pdf_paths = patch.portfolio_pdf_paths.slice(0, 6);
+    }
+    if (patch.cv_path !== undefined) {
+      allowedPatch.cv_path = patch.cv_path;
+    }
+    if (patch.certificate_paths !== undefined) {
+      allowedPatch.certificate_paths = patch.certificate_paths.slice(0, 10);
+    }
     if (patch.fcm_tokens !== undefined) allowedPatch.fcm_tokens = patch.fcm_tokens;
 
     const { error } = await client
@@ -736,14 +1073,37 @@ export const supabaseAdapter: DataAdapter = {
   },
 
   async uploadWorkerAvatar(file: File | Blob | string): Promise<string> {
-    const path = await uploadToPrivateBucket('worker-docs', 'avatars', file);
+    const path = await uploadToPrivateBucket('worker-docs', 'avatars', file, 'image');
     if (!path) throw new Error('تعذّر رفع الصورة الشخصية.');
     return path;
   },
 
   async uploadWorkerWorkPhoto(file: File | Blob | string): Promise<string> {
-    const path = await uploadToPrivateBucket('worker-docs', 'work-photos', file);
+    const path = await uploadToPrivateBucket('worker-docs', 'work-photos', file, 'image');
     if (!path) throw new Error('تعذّر رفع صورة العمل.');
+    return path;
+  },
+
+  async uploadWorkerPortfolioPdf(file: File | Blob | string): Promise<string> {
+    const path = await uploadToPrivateBucket('worker-docs', 'portfolio-pdfs', file, 'pdf');
+    if (!path) throw new Error('تعذّر رفع ملف PDF.');
+    return path;
+  },
+
+  async uploadWorkerCv(file: File | Blob | string): Promise<string> {
+    const path = await uploadToPrivateBucket('worker-docs', 'cv', file, 'pdf');
+    if (!path) throw new Error('تعذّر رفع ملف السيرة الذاتية.');
+    return path;
+  },
+
+  async uploadWorkerCertificate(file: File | Blob | string): Promise<string> {
+    const path = await uploadToPrivateBucket(
+      'worker-docs',
+      'certificates',
+      file,
+      'certificate'
+    );
+    if (!path) throw new Error('تعذّر رفع ملف الشهادة.');
     return path;
   },
 
@@ -754,6 +1114,121 @@ export const supabaseAdapter: DataAdapter = {
     });
     if (error) throw new Error(error.message);
     return Boolean(data);
+  },
+
+  async workerSubmitQuote(
+    orderId: string,
+    workerWage: number,
+    proposedSchedule?: string | null
+  ): Promise<boolean> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('worker_submit_quote', {
+      p_order_id: orderId,
+      p_worker_wage: workerWage,
+      p_proposed_schedule: proposedSchedule?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  },
+
+  async workerDeclineQuote(orderId: string, reason?: string | null): Promise<boolean> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('worker_decline_quote', {
+      p_order_id: orderId,
+      p_reason: reason?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  },
+
+  async workerAdvanceOrderStep(
+    orderId: string,
+    nextStep: 'on_the_way' | 'arrived' | 'pending_admin_review'
+  ): Promise<boolean> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('worker_advance_order_step', {
+      p_order_id: orderId,
+      p_next_step: nextStep,
+    });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  },
+
+  async workerRequestReactivation(): Promise<{
+    ok: boolean;
+    reactivation_requested_at: string;
+  }> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('worker_request_reactivation');
+    if (error) throw new Error(error.message);
+    return data as { ok: boolean; reactivation_requested_at: string };
+  },
+
+  async workerUpdateAvailabilitySchedule(
+    weeklyAvailability: WeeklyAvailability | null,
+    acceptsEmergency: boolean
+  ): Promise<boolean> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('worker_update_availability_schedule', {
+      p_weekly_availability: weeklyAvailability,
+      p_accepts_emergency: acceptsEmergency,
+    });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  },
+
+  async workerUpdateEmployeeAvailability(
+    status: EmployeeAvailabilityStatus
+  ): Promise<boolean> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('worker_update_employee_availability', {
+      p_status: status,
+    });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  },
+
+  async workerUpdateEmployeeProfile(
+    patch: Parameters<import('../types').DataAdapter['workerUpdateEmployeeProfile']>[0]
+  ): Promise<boolean> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('worker_update_employee_profile', {
+      p_job_title: patch.job_title ?? null,
+      p_specialization: patch.specialization ?? null,
+      p_education_degree: patch.education_degree ?? null,
+      p_education_institution: patch.education_institution ?? null,
+      p_expected_salary: patch.expected_salary ?? null,
+      p_work_schedule_type: patch.work_schedule_type ?? null,
+      p_employee_skills: patch.employee_skills ?? null,
+      p_cv_mode: patch.cv_mode ?? null,
+      p_cv_statement: patch.cv_statement ?? null,
+      p_cv_path: patch.cv_path ?? null,
+      p_certificate_paths: patch.certificate_paths ?? null,
+    });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  },
+
+  async getOrderMessagesWorker(orderId: string): Promise<OrderMessageRecord[]> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('get_order_messages_worker', {
+      p_order_id: orderId,
+    });
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) ? (data as OrderMessageRecord[]) : [];
+  },
+
+  async sendOrderMessageWorker(
+    orderId: string,
+    body: string
+  ): Promise<SendOrderMessageResult> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('send_order_message_worker', {
+      p_order_id: orderId,
+      p_body: body,
+    });
+    if (error) throw new Error(error.message);
+    return (data as SendOrderMessageResult) ?? { ok: false, blocked: false };
   },
 
   async markNotificationRead(notificationId: string): Promise<void> {
@@ -799,7 +1274,9 @@ export const supabaseAdapter: DataAdapter = {
       .select('*')
       .order('created_at', { ascending: false });
     if (error) throw new Error(error.message);
-    return (data ?? []) as WorkerRecord[];
+    return (data ?? []).map((row) =>
+      normalizeWorkerRow(row as Record<string, unknown>)
+    );
   },
 
   async adminUpdateWorker(
@@ -814,7 +1291,7 @@ export const supabaseAdapter: DataAdapter = {
       .select('*')
       .single();
     if (error) throw new Error(error.message);
-    return data as WorkerRecord;
+    return normalizeWorkerRow(data as Record<string, unknown>);
   },
 
   async adminGetWorkerDashboardPreview(
@@ -845,6 +1322,270 @@ export const supabaseAdapter: DataAdapter = {
     return Boolean((data as { ok?: boolean } | null)?.ok ?? true);
   },
 
+  async adminGetCandidateWorkers(orderId: string): Promise<CandidateWorkerView[]> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('admin_get_candidate_workers', {
+      p_order_id: orderId,
+    });
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) ? (data as CandidateWorkerView[]) : [];
+  },
+
+  async adminGetCustomerLoyaltyStatus(
+    customerPhone: string
+  ): Promise<CustomerLoyaltyStatus> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('admin_get_customer_loyalty_status', {
+      p_customer_phone: canonicalYemeniPhone(customerPhone),
+    });
+    if (error) throw new Error(error.message);
+    return data as CustomerLoyaltyStatus;
+  },
+
+  async adminIncrementWorkerNoResponse(workerId: string): Promise<{
+    id: string;
+    no_response_count: number;
+    status: WorkerStatusV2;
+    threshold: number;
+  }> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('admin_increment_worker_no_response', {
+      p_worker_id: workerId,
+    });
+    if (error) throw new Error(error.message);
+    return data as {
+      id: string;
+      no_response_count: number;
+      status: WorkerStatusV2;
+      threshold: number;
+    };
+  },
+
+  async adminResetWorkerNoResponse(workerId: string): Promise<{
+    id: string;
+    no_response_count: number;
+    status: WorkerStatusV2;
+  }> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('admin_reset_worker_no_response', {
+      p_worker_id: workerId,
+    });
+    if (error) throw new Error(error.message);
+    return data as { id: string; no_response_count: number; status: WorkerStatusV2 };
+  },
+
+  async adminConvertWorkerProfileMode(
+    workerId: string,
+    newMode: WorkerProfileMode
+  ): Promise<{ id: string; profile_mode: WorkerProfileMode; is_read_only_mode: boolean }> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('admin_convert_worker_profile_mode', {
+      p_worker_id: workerId,
+      p_new_mode: newMode,
+    });
+    if (error) throw new Error(error.message);
+    return data as {
+      id: string;
+      profile_mode: WorkerProfileMode;
+      is_read_only_mode: boolean;
+    };
+  },
+
+  async adminListWorkerWarnings(workerId?: string): Promise<WorkerWarningRecord[]> {
+    const client = requireSupabase();
+    let query = client
+      .from('worker_warnings')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (workerId) query = query.eq('worker_id', workerId);
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((row) => ({
+      ...(row as WorkerWarningRecord),
+      deduction_amount: Number((row as WorkerWarningRecord).deduction_amount ?? 0),
+    }));
+  },
+
+  async adminAddWorkerWarning(params: {
+    worker_id: string;
+    order_id?: string | null;
+    reason: string;
+    deduction_amount?: number;
+  }): Promise<{
+    warning: WorkerWarningRecord;
+    warnings_count: number;
+    worker_status: WorkerStatusV2;
+  }> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('admin_add_worker_warning', {
+      p_worker_id: params.worker_id,
+      p_order_id: params.order_id ?? null,
+      p_reason: params.reason.trim(),
+      p_deduction_amount: Math.max(0, Number(params.deduction_amount ?? 0)),
+    });
+    if (error) throw new Error(error.message);
+    return data as {
+      warning: WorkerWarningRecord;
+      warnings_count: number;
+      worker_status: WorkerStatusV2;
+    };
+  },
+
+  async adminResolveWorkerWarning(warningId: string): Promise<{
+    warning: WorkerWarningRecord;
+    warnings_count: number;
+    worker_status: WorkerStatusV2;
+  }> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('admin_resolve_worker_warning', {
+      p_warning_id: warningId,
+    });
+    if (error) throw new Error(error.message);
+    return data as {
+      warning: WorkerWarningRecord;
+      warnings_count: number;
+      worker_status: WorkerStatusV2;
+    };
+  },
+
+  async adminGetOrderMessages(orderId: string): Promise<OrderMessageRecord[]> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('order_messages')
+      .select('*')
+      .eq('order_id', orderId)
+      .order('created_at', { ascending: true });
+    if (error) throw new Error(error.message);
+    await client
+      .from('order_messages')
+      .update({ is_read_by_admin: true })
+      .eq('order_id', orderId)
+      .eq('is_read_by_admin', false);
+    return (data ?? []) as OrderMessageRecord[];
+  },
+
+  async adminSendOrderMessage(
+    orderId: string,
+    body: string
+  ): Promise<OrderMessageRecord> {
+    const client = requireSupabase();
+    const { data: userData } = await client.auth.getUser();
+    const { data, error } = await client
+      .from('order_messages')
+      .insert({
+        order_id: orderId,
+        sender_role: 'admin',
+        sender_profile_id: userData.user?.id ?? null,
+        body: body.trim(),
+        is_read_by_admin: true,
+      })
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as OrderMessageRecord;
+  },
+
+  async adminListChatViolations(): Promise<ChatViolationRecord[]> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('chat_violations')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data ?? []) as ChatViolationRecord[];
+  },
+
+  async adminMarkChatViolationReviewed(violationId: string): Promise<void> {
+    const client = requireSupabase();
+    const { data: userData } = await client.auth.getUser();
+    const { error } = await client
+      .from('chat_violations')
+      .update({
+        is_reviewed: true,
+        reviewed_by: userData.user?.id ?? null,
+      })
+      .eq('id', violationId);
+    if (error) throw new Error(error.message);
+  },
+
+  async adminListBlockedPhones(): Promise<BlockedPhoneRecord[]> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('blocked_phones')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data ?? []) as BlockedPhoneRecord[];
+  },
+
+  async adminBlockPhone(params: {
+    phone: string;
+    reason: string;
+    source_violation_id?: string | null;
+  }): Promise<BlockedPhoneRecord> {
+    const client = requireSupabase();
+    const normPhone = canonicalYemeniPhone(params.phone);
+    const { data: userData } = await client.auth.getUser();
+    const { data, error } = await client
+      .from('blocked_phones')
+      .upsert(
+        {
+          phone: normPhone,
+          reason: params.reason.trim(),
+          source_violation_id: params.source_violation_id ?? null,
+          blocked_by: userData.user?.id ?? null,
+          is_active: true,
+        },
+        { onConflict: 'phone' }
+      )
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as BlockedPhoneRecord;
+  },
+
+  async adminUnblockPhone(phone: string): Promise<void> {
+    const client = requireSupabase();
+    const normPhone = canonicalYemeniPhone(phone);
+    const { error } = await client
+      .from('blocked_phones')
+      .update({ is_active: false })
+      .eq('phone', normPhone);
+    if (error) throw new Error(error.message);
+  },
+
+  async adminListAccountDeletionRequests(): Promise<AccountDeletionRequestRecord[]> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('account_deletion_requests')
+      .select('*')
+      .order('requested_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data ?? []) as AccountDeletionRequestRecord[];
+  },
+
+  async adminUpdateAccountDeletionRequest(
+    id: string,
+    patch: { status: AccountDeletionStatus; admin_notes?: string | null }
+  ): Promise<AccountDeletionRequestRecord> {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('account_deletion_requests')
+      .update({
+        status: patch.status,
+        admin_notes: patch.admin_notes ?? null,
+        processed_at:
+          patch.status === 'completed' || patch.status === 'rejected'
+            ? new Date().toISOString()
+            : null,
+      })
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as AccountDeletionRequestRecord;
+  },
+
   async changeOwnPasswordWithCurrent(
     currentPassword: string,
     newPassword: string
@@ -862,7 +1603,6 @@ export const supabaseAdapter: DataAdapter = {
       throw new Error('تعذّر التحقق من جلسة الدخول الحالية.');
     }
 
-    // التحقق من كلمة المرور الحالية (أو المؤقتة) قبل السماح بالتحديث
     const { error: verifyErr } = await client.auth.signInWithPassword({
       email,
       password: currentPassword,
@@ -886,19 +1626,9 @@ export const supabaseAdapter: DataAdapter = {
       .select('*')
       .order('created_at', { ascending: false });
     if (error) throw new Error(error.message);
-    const toNumOrNull = (val: unknown): number | null => {
-      if (val === null || val === undefined || val === '') return null;
-      const n = Number(val);
-      return Number.isFinite(n) ? n : null;
-    };
-    return (data ?? []).map((row) => ({
-      ...row,
-      worker_wage: toNumOrNull(row.worker_wage),
-      commission_amount: toNumOrNull(row.commission_amount),
-      final_price: toNumOrNull(row.final_price),
-      cancellation_fee: toNumOrNull(row.cancellation_fee),
-      refund_amount: toNumOrNull(row.refund_amount),
-    })) as OrderRecord[];
+    return (data ?? []).map((row) =>
+      normalizeOrderRow(row as Record<string, unknown>)
+    );
   },
 
   async adminUpdateOrder(
@@ -913,7 +1643,7 @@ export const supabaseAdapter: DataAdapter = {
       .select('*')
       .single();
     if (error) throw new Error(error.message);
-    return data as OrderRecord;
+    return normalizeOrderRow(data as Record<string, unknown>);
   },
 
   async listProfiles(): Promise<Profile[]> {
@@ -1104,6 +1834,7 @@ export const supabaseAdapter: DataAdapter = {
     id?: string;
     name: string;
     icon_name?: string;
+    is_remote_allowed?: boolean;
     is_active?: boolean;
     sort_order: number;
   }): Promise<TradeCategory> {
@@ -1111,6 +1842,7 @@ export const supabaseAdapter: DataAdapter = {
     const payload = {
       name: input.name.trim(),
       icon_name: input.icon_name?.trim() || 'briefcase',
+      is_remote_allowed: Boolean(input.is_remote_allowed),
       is_active: input.is_active !== false,
       sort_order: input.sort_order,
     };
@@ -1167,6 +1899,7 @@ export const supabaseAdapter: DataAdapter = {
     category_id: string;
     name: string;
     search_keywords?: string[];
+    is_remote_allowed?: boolean;
     is_featured: boolean;
     is_active: boolean;
     sort_order: number;
@@ -1184,6 +1917,9 @@ export const supabaseAdapter: DataAdapter = {
         is_active: input.is_active,
         sort_order: input.sort_order,
       };
+      if (input.is_remote_allowed !== undefined) {
+        updatePayload.is_remote_allowed = Boolean(input.is_remote_allowed);
+      }
       if (cleanedKeywords !== undefined) {
         updatePayload.search_keywords = cleanedKeywords;
       }
@@ -1202,6 +1938,7 @@ export const supabaseAdapter: DataAdapter = {
         category_id: input.category_id,
         name: input.name.trim(),
         search_keywords: cleanedKeywords ?? [],
+        is_remote_allowed: Boolean(input.is_remote_allowed),
         is_featured: input.is_featured,
         is_active: input.is_active,
         sort_order: input.sort_order,

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock, Zap, X, ChevronLeft } from 'lucide-react';
+import { Briefcase, Clock, Zap, X, ChevronLeft } from 'lucide-react';
 
 interface OrderModeSheetProps {
   isOpen: boolean;
@@ -108,6 +108,26 @@ export function OrderModeSheet({ isOpen, onClose }: OrderModeSheetProps) {
               </span>
             </div>
             <ChevronLeft className="h-5 w-5 shrink-0 text-[var(--brand-emergency)]" />
+          </button>
+
+          {/* خيار 3: توظيف موظف رسمي للشركات (B2B) */}
+          <button
+            type="button"
+            onClick={() => choose('/order?type=employee')}
+            className="flex w-full items-center gap-3.5 rounded-2xl border border-indigo-500/30 bg-indigo-500/8 p-4 text-right transition hover:border-indigo-500 active:scale-[0.99]"
+          >
+            <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-xs">
+              <Briefcase className="h-6 w-6" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <span className="block text-sm font-black text-indigo-700 dark:text-indigo-300 sm:text-base">
+                موظف لشركة / جهة
+              </span>
+              <span className="mt-0.5 block text-xs font-semibold text-[var(--text-secondary)]">
+                توظيف رسمي للشركات (B2B) — دوام كامل أو جزئي
+              </span>
+            </div>
+            <ChevronLeft className="h-5 w-5 shrink-0 text-indigo-600 dark:text-indigo-400" />
           </button>
         </div>
       </div>
