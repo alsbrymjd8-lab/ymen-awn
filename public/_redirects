@@ -1,1 +1,1 @@
-/*    /index.html   200
+# SPA fallback is handled natively by wrangler.jsonc (assets.not_found_handling: "single-page-application")
