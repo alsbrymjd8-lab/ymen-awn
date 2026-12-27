@@ -39,6 +39,7 @@ import { DefaultAvatar } from '../components/DefaultAvatar';
 import { ImagePreviewModal } from '../components/ImagePreviewModal';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { TradeAccordionPicker } from '../components/TradeAccordionPicker';
+import { useAppFeedback } from '../components/ui/AppFeedback';
 import type { WorkerTabKey } from '../components/WorkerBottomNav';
 import { useWorkerShell } from '../context/worker-shell-context';
 import { dataAdapter } from '../services/dataService';
@@ -193,10 +194,19 @@ export function WorkerDashboardPage() {
   const [supportPhone, setSupportPhone] = useState('774347612');
   const [previewImg, setPreviewImg] = useState<{ src: string; title: string } | null>(null);
 
+  const { showAlert, showToast } = useAppFeedback();
+
   // إدارة كلمة سر الحساب من داخل وضع الإدارة فقط
   const [adminPassModalOpen, setAdminPassModalOpen] = useState(false);
   const [adminManualPass, setAdminManualPass] = useState('');
-  const [adminPassError, setAdminPassError] = useState('');
+  const [adminPassError, setAdminPassErrorRaw] = useState('');
+  const setAdminPassError = useCallback(
+    (msg: string) => {
+      setAdminPassErrorRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
   const [adminPassBusy, setAdminPassBusy] = useState(false);
   const [adminTempCreds, setAdminTempCreds] = useState<{
     workerName: string;
@@ -209,8 +219,17 @@ export function WorkerDashboardPage() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
-  const [pwFeedback, setPwFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+  const [pwFeedback, setPwFeedbackRaw] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
+  );
+  const setPwFeedback = useCallback(
+    (next: { type: 'ok' | 'err'; text: string } | null) => {
+      setPwFeedbackRaw(next);
+      if (!next?.text) return;
+      if (next.type === 'err') showAlert(next.text);
+      else showToast(next.text);
+    },
+    [showAlert, showToast]
   );
 
   const [busyMessage, setBusyMessage] = useState('');
@@ -222,8 +241,11 @@ export function WorkerDashboardPage() {
   const setFeedbackMsg = useCallback(
     (next: { type: 'ok' | 'err'; text: string } | null) => {
       setFeedbackMsgState(next ? { ...next, tab: activeTab } : null);
+      if (!next?.text) return;
+      if (next.type === 'err') showAlert(next.text);
+      else showToast(next.text);
     },
-    [activeTab]
+    [activeTab, showAlert, showToast]
   );
   const visibleFeedback = feedbackMsg?.tab === activeTab ? feedbackMsg : null;
 
@@ -270,7 +292,14 @@ export function WorkerDashboardPage() {
   // v6.1: طلب حذف الحساب داخل تبويب «حسابي»
   const [delReason, setDelReason] = useState('');
   const [delBusy, setDelBusy] = useState(false);
-  const [delDoneMsg, setDelDoneMsg] = useState('');
+  const [delDoneMsg, setDelDoneMsgRaw] = useState('');
+  const setDelDoneMsg = useCallback(
+    (msg: string) => {
+      setDelDoneMsgRaw(msg);
+      if (msg) showToast(msg);
+    },
+    [showToast]
+  );
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const workInputRef = useRef<HTMLInputElement | null>(null);
@@ -929,7 +958,15 @@ export function WorkerDashboardPage() {
     setBusyMessage(`quote-${orderId}`);
     setFeedbackMsg(null);
     try {
-      await dataAdapter.workerSubmitQuote(orderId, wageNum, draft.schedule.trim() || null);
+      if (isAdminPreview) {
+        await dataAdapter.adminUpdateOrder(orderId, {
+          worker_wage: Math.round(wageNum * 100) / 100,
+          proposed_worker_schedule: draft.schedule.trim() || null,
+          status: 'worker_quoted',
+        });
+      } else {
+        await dataAdapter.workerSubmitQuote(orderId, wageNum, draft.schedule.trim() || null);
+      }
       setFeedbackMsg({ type: 'ok', text: 'تم إرسال تسعيرتك وموعدك لإدارة عون للمراجعة والاعتماد.' });
       await refreshDashboard();
     } catch (err) {

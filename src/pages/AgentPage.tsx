@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import type { AgentTabKey } from '../components/AgentBottomNav';
 import { AgentPwaShortcutModal } from '../components/AgentPwaShortcutModal';
+import { useAppFeedback } from '../components/ui/AppFeedback';
 import { DefaultAvatar } from '../components/DefaultAvatar';
 import { TiltCard } from '../components/TiltCard';
 import { WorkerRegistrationForm } from '../components/WorkerRegistrationForm';
@@ -155,8 +156,23 @@ export function AgentPage() {
   const [workers, setWorkers] = useState<AgentWorkerSummary[]>([]);
   const [stats, setStats] = useState<AgentPortalStats>(EMPTY_STATS);
   const [loadingData, setLoadingData] = useState(true);
-  const [dataError, setDataError] = useState('');
-  const [toast, setToast] = useState('');
+  const { showAlert, showToast } = useAppFeedback();
+  const [dataError, setDataErrorRaw] = useState('');
+  const setDataError = useCallback(
+    (msg: string) => {
+      setDataErrorRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
+  const [toast, setToastRaw] = useState('');
+  const setToast = useCallback(
+    (msg: string) => {
+      setToastRaw(msg);
+      if (msg) showToast(msg);
+    },
+    [showToast]
+  );
   const [avatarState, setAvatarState] = useState<{ path: string; url: string | null } | null>(
     null
   );
@@ -202,7 +218,14 @@ export function AgentPage() {
   const [resubmitCvLanguages, setResubmitCvLanguages] = useState('');
   const [resubmitCompressing, setResubmitCompressing] = useState<'front' | 'back' | null>(null);
   const [resubmitBusy, setResubmitBusy] = useState(false);
-  const [resubmitError, setResubmitError] = useState('');
+  const [resubmitError, setResubmitErrorRaw] = useState('');
+  const setResubmitError = useCallback(
+    (msg: string) => {
+      setResubmitErrorRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
   const frontInputRef = useRef<HTMLInputElement | null>(null);
   const backInputRef = useRef<HTMLInputElement | null>(null);
   const cvInputRef = useRef<HTMLInputElement | null>(null);
@@ -243,7 +266,7 @@ export function AgentPage() {
     } finally {
       setLoadingData(false);
     }
-  }, [hasAgentSession, setActionRequiredCount]);
+  }, [hasAgentSession, setActionRequiredCount, setDataError]);
 
   useEffect(() => {
     if (!hasAgentSession) return;
@@ -269,7 +292,7 @@ export function AgentPage() {
     return () => {
       active = false;
     };
-  }, [hasAgentSession, setActionRequiredCount]);
+  }, [hasAgentSession, setActionRequiredCount, setDataError]);
 
   // تحميل الصورة الشخصية الاختيارية للمندوب فقط إن وُجدت
   const currentAvatarPath = session?.profile.avatar_path ?? null;
@@ -795,6 +818,7 @@ export function AgentPage() {
                 agentName={profile.full_name}
                 onSuccess={(result) => {
                   setRegisteredSuccess({ fullName: result.fullName });
+                showToast(`تم تسجيل «${result.fullName}» بنجاح وإرساله للمراجعة.`);
                   void loadAgentData();
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}

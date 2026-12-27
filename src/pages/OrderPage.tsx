@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Briefcase,
@@ -22,6 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { TradeAccordionPicker } from '../components/TradeAccordionPicker';
+import { useAppFeedback } from '../components/ui/AppFeedback';
 import { dataAdapter } from '../services/dataService';
 import type {
   District,
@@ -145,7 +146,15 @@ export function OrderPage() {
   const [policiesAccepted, setPoliciesAccepted] = useState(false);
 
   // Status
-  const [errorMsg, setErrorMsg] = useState('');
+  const { showAlert, showToast } = useAppFeedback();
+  const [errorMsg, setErrorMsgRaw] = useState('');
+  const setErrorMsg = useCallback(
+    (msg: string) => {
+      setErrorMsgRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
   const [submitting, setSubmitting] = useState(false);
 
   const outsideHours = isOutsideRegularHours();
@@ -197,7 +206,7 @@ export function OrderPage() {
     return () => {
       active = false;
     };
-  }, [initialTradeParam, initialCustom]);
+  }, [initialTradeParam, initialCustom, setErrorMsg]);
 
   const filteredDistricts = useMemo(
     () => districts.filter((d) => d.governorate_id === governorateId),
@@ -246,7 +255,9 @@ export function OrderPage() {
 
   const handleCaptureGps = () => {
     if (!navigator.geolocation) {
-      setGpsStatusMsg('جهازك لا يدعم تحديد الموقع التلقائي.');
+      const msg = 'جهازك لا يدعم تحديد الموقع التلقائي.';
+      setGpsStatusMsg(msg);
+      showAlert(msg);
       return;
     }
     setLocatingGps(true);
@@ -255,11 +266,15 @@ export function OrderPage() {
       (pos) => {
         setCustomerLat(Number(pos.coords.latitude.toFixed(6)));
         setCustomerLng(Number(pos.coords.longitude.toFixed(6)));
-        setGpsStatusMsg('تم حفظ إحداثيات موقعك اختيارياً لإدارة عون فقط.');
+        const msg = 'تم حفظ إحداثيات موقعك اختيارياً لإدارة عون فقط.';
+        setGpsStatusMsg(msg);
+        showToast(msg);
         setLocatingGps(false);
       },
       () => {
-        setGpsStatusMsg('تعذّر الوصول للموقع — يمكنك إكمال الطلب بالعنوان النصي.');
+        const msg = 'تعذّر الوصول للموقع — يمكنك إكمال الطلب بالعنوان النصي.';
+        setGpsStatusMsg(msg);
+        showAlert(msg);
         setLocatingGps(false);
       },
       { enableHighAccuracy: true, timeout: 10000 }

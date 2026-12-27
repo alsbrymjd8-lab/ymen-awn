@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
   KeyRound,
@@ -13,6 +13,7 @@ import {
 import { AgentPwaShortcutModal } from '../components/AgentPwaShortcutModal';
 import { Logo } from '../components/Logo';
 import { TiltCard } from '../components/TiltCard';
+import { useAppFeedback } from '../components/ui/AppFeedback';
 import { useAgentShell } from '../context/agent-shell-context';
 import { isDemoMode } from '../lib/supabase';
 import { dataAdapter } from '../services/dataService';
@@ -30,15 +31,30 @@ export function AgentLoginPage() {
   const navigate = useNavigate();
   const { authChecked, hasAgentSession, refreshSession } = useAgentShell();
 
+  const { showAlert } = useAppFeedback();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const [errorMsg, setErrorMsgRaw] = useState('');
+  const setErrorMsg = useCallback(
+    (msg: string) => {
+      setErrorMsgRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
   const [submitting, setSubmitting] = useState(false);
 
   // نافذة «نسيت كلمة السر» إذا ترك المندوب حقل المعرّف فارغاً
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotValue, setForgotValue] = useState('');
-  const [forgotError, setForgotError] = useState('');
+  const [forgotError, setForgotErrorRaw] = useState('');
+  const setForgotError = useCallback(
+    (msg: string) => {
+      setForgotErrorRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
 
   // نافذة خطوات اختصار الشاشة الرئيسية (PWA)
   const [pwaHelpOpen, setPwaHelpOpen] = useState(false);

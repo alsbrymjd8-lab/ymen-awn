@@ -9,6 +9,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { dataAdapter } from '../services/dataService';
+import { useAppFeedback } from './ui/AppFeedback';
 import type { OrderMessageRecord } from '../types';
 
 export interface OrderChatPanelProps {
@@ -43,8 +44,23 @@ export function OrderChatPanel({
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
-  const [warningMsg, setWarningMsg] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const { showAlert } = useAppFeedback();
+  const [warningMsg, setWarningMsgRaw] = useState('');
+  const [errorMsg, setErrorMsgRaw] = useState('');
+  const setWarningMsg = useCallback(
+    (msg: string) => {
+      setWarningMsgRaw(msg);
+      if (msg) showAlert(msg, 'تنبيه مخالفة الدردشة');
+    },
+    [showAlert]
+  );
+  const setErrorMsg = useCallback(
+    (msg: string) => {
+      setErrorMsgRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const fetchMessages = useCallback(async (): Promise<OrderMessageRecord[]> => {

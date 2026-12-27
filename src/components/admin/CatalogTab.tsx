@@ -1,4 +1,4 @@
-import { createElement, useMemo, useState } from 'react';
+import { createElement, useCallback, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Eye,
@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { dataAdapter } from '../../services/dataService';
+import { useAppFeedback } from '../ui/AppFeedback';
 import type { District, Governorate, Trade, TradeCategory } from '../../types';
 import {
   findExactNormalizedTradeMatch,
@@ -98,7 +99,17 @@ export function CatalogTab({
   onRefresh,
 }: CatalogTabProps) {
   const [subTab, setSubTab] = useState<'locations' | 'trades'>('trades');
-  const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const { showAlert, showToast } = useAppFeedback();
+  const [toast, setToastRaw] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const setToast = useCallback(
+    (next: { type: 'ok' | 'err'; text: string } | null) => {
+      setToastRaw(next);
+      if (!next?.text) return;
+      if (next.type === 'err') showAlert(next.text);
+      else showToast(next.text);
+    },
+    [showAlert, showToast]
+  );
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   // Location add forms

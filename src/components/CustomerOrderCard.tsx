@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -25,6 +25,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { dataAdapter } from '../services/dataService';
+import { useAppFeedback } from './ui/AppFeedback';
 import type {
   AppSettings,
   CustomerOrderTrackingView,
@@ -154,8 +155,23 @@ export function CustomerOrderCard({
       (view.unread_messages_count ?? 0) > 0
   );
 
-  const [actionError, setActionError] = useState('');
-  const [actionSuccess, setActionSuccess] = useState('');
+  const { showAlert, showToast } = useAppFeedback();
+  const [actionError, setActionErrorRaw] = useState('');
+  const [actionSuccess, setActionSuccessRaw] = useState('');
+  const setActionError = useCallback(
+    (msg: string) => {
+      setActionErrorRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
+  const setActionSuccess = useCallback(
+    (msg: string) => {
+      setActionSuccessRaw(msg);
+      if (msg) showToast(msg);
+    },
+    [showToast]
+  );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeStepIndex = getDailyStepIndex(view.status);

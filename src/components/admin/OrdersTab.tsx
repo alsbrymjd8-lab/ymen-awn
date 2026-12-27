@@ -31,6 +31,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { dataAdapter } from '../../services/dataService';
+import { useAppFeedback } from '../ui/AppFeedback';
 import type {
   AppSettings,
   CandidateWorkerView,
@@ -334,9 +335,24 @@ function DailyOrderEditor({
   const [chatDraft, setChatDraft] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
 
+  const { showAlert, showToast } = useAppFeedback();
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
-  const [errMsg, setErrMsg] = useState('');
+  const [msg, setMsgRaw] = useState('');
+  const [errMsg, setErrMsgRaw] = useState('');
+  const setMsg = useCallback(
+    (text: string) => {
+      setMsgRaw(text);
+      if (text) showToast(text);
+    },
+    [showToast]
+  );
+  const setErrMsg = useCallback(
+    (text: string) => {
+      setErrMsgRaw(text);
+      if (text) showAlert(text);
+    },
+    [showAlert]
+  );
 
   const dailyApprovedWorkers = useMemo(
     () => approvedWorkers.filter((w) => (w.worker_category ?? 'craftsman') === 'craftsman'),
@@ -503,18 +519,26 @@ function DailyOrderEditor({
       async () => {
         const notifTitle = `طلب تسعير جديد ${order.order_code}`;
         const notifBody = `خدمة ${tradeName} (${generalArea}) — يرجى إدخال سعرك والموعد المقترح من لوحتك.`;
-        await dataAdapter.createNotification({
-          worker_id: workerId,
-          order_id: order.id,
-          title: notifTitle,
-          body: notifBody,
-        });
-        await dataAdapter.sendWorkerPush({
-          worker_id: workerId,
-          order_id: order.id,
-          title: notifTitle,
-          body: notifBody,
-        });
+        try {
+          await dataAdapter.createNotification({
+            worker_id: workerId,
+            order_id: order.id,
+            title: notifTitle,
+            body: notifBody,
+          });
+        } catch (err) {
+          console.warn('[Awn Notify] createNotification failed:', err);
+        }
+        try {
+          await dataAdapter.sendWorkerPush({
+            worker_id: workerId,
+            order_id: order.id,
+            title: notifTitle,
+            body: notifBody,
+          });
+        } catch (err) {
+          console.warn('[Awn Notify] sendWorkerPush failed:', err);
+        }
       }
     );
   };
@@ -1256,18 +1280,26 @@ function DailyOrderEditor({
                       if (assignedWorkerId) {
                         const notifTitle = `تم تأكيد الطلب ${order.order_code}`;
                         const notifBody = `خدمة ${tradeName} في ${generalArea} — الموعد: ${scheduledNote || getScheduleText(order)}. أجرتك المتوقعة: ${formatYerAmount(calc.worker_net_before_transfer)} ريال.`;
-                        await dataAdapter.createNotification({
-                          worker_id: assignedWorkerId,
-                          order_id: order.id,
-                          title: notifTitle,
-                          body: notifBody,
-                        });
-                        await dataAdapter.sendWorkerPush({
-                          worker_id: assignedWorkerId,
-                          order_id: order.id,
-                          title: notifTitle,
-                          body: notifBody,
-                        });
+                        try {
+                          await dataAdapter.createNotification({
+                            worker_id: assignedWorkerId,
+                            order_id: order.id,
+                            title: notifTitle,
+                            body: notifBody,
+                          });
+                        } catch (err) {
+                          console.warn('[Awn Notify] createNotification failed:', err);
+                        }
+                        try {
+                          await dataAdapter.sendWorkerPush({
+                            worker_id: assignedWorkerId,
+                            order_id: order.id,
+                            title: notifTitle,
+                            body: notifBody,
+                          });
+                        } catch (err) {
+                          console.warn('[Awn Notify] sendWorkerPush failed:', err);
+                        }
                       }
                     }
                   )
@@ -1716,9 +1748,24 @@ function EmployeeB2bOrderEditor({
         : ''
   );
   const [adminNotes, setAdminNotes] = useState(order.admin_notes ?? '');
+  const { showAlert, showToast } = useAppFeedback();
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
-  const [errMsg, setErrMsg] = useState('');
+  const [msg, setMsgRaw] = useState('');
+  const [errMsg, setErrMsgRaw] = useState('');
+  const setMsg = useCallback(
+    (text: string) => {
+      setMsgRaw(text);
+      if (text) showToast(text);
+    },
+    [showToast]
+  );
+  const setErrMsg = useCallback(
+    (text: string) => {
+      setErrMsgRaw(text);
+      if (text) showAlert(text);
+    },
+    [showAlert]
+  );
 
   const selectedEmployee =
     employeeWorkers.find((w) => w.id === assignedEmployeeId) ?? null;

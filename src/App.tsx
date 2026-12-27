@@ -9,6 +9,7 @@ import { Header } from './components/Header';
 import { OfflineBanner } from './components/OfflineBanner';
 import { RoleGate } from './components/RoleGate';
 import { ThemeProvider } from './context/ThemeContext';
+import { AppFeedbackProvider } from './components/ui/AppFeedback';
 import { HomePage } from './pages/HomePage';
 import { MyOrdersPage } from './pages/MyOrdersPage';
 import { OrderPage } from './pages/OrderPage';
@@ -292,11 +293,13 @@ function AppShell() {
 export function App() {
   return (
     <ThemeProvider>
-      <BrowserRouter>
-        <ScrollToTop />
-        <AndroidBackButtonHandler />
-        <AppShell />
-      </BrowserRouter>
+      <AppFeedbackProvider>
+        <BrowserRouter>
+          <ScrollToTop />
+          <AndroidBackButtonHandler />
+          <AppShell />
+        </BrowserRouter>
+      </AppFeedbackProvider>
     </ThemeProvider>
   );
 }

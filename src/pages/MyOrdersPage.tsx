@@ -11,6 +11,7 @@ import {
   Search,
 } from 'lucide-react';
 import { CustomerOrderCard } from '../components/CustomerOrderCard';
+import { useAppFeedback } from '../components/ui/AppFeedback';
 import { isDemoMode } from '../lib/supabase';
 import { dataAdapter } from '../services/dataService';
 import type { AppSettings, CustomerOrderTrackingView } from '../types';
@@ -62,8 +63,23 @@ export function MyOrdersPage() {
   const [lookupToken, setLookupToken] = useState('');
   const [lookupPhone, setLookupPhone] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
-  const [lookupError, setLookupError] = useState('');
-  const [lookupSuccess, setLookupSuccess] = useState('');
+  const { showAlert, showToast } = useAppFeedback();
+  const [lookupError, setLookupErrorRaw] = useState('');
+  const [lookupSuccess, setLookupSuccessRaw] = useState('');
+  const setLookupError = useCallback(
+    (msg: string) => {
+      setLookupErrorRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
+  const setLookupSuccess = useCallback(
+    (msg: string) => {
+      setLookupSuccessRaw(msg);
+      if (msg) showToast(msg);
+    },
+    [showToast]
+  );
 
   const loadAllSavedOrders = useCallback(async (isManual = false) => {
     if (isManual) setRefreshing(true);
@@ -194,6 +210,7 @@ export function MyOrdersPage() {
     try {
       await navigator.clipboard.writeText(token);
       setCopiedToken(true);
+      showToast('تم نسخ رمز التتبع السري.');
       window.setTimeout(() => setCopiedToken(false), 2000);
     } catch {
       // ignore clipboard errors on restricted WebViews

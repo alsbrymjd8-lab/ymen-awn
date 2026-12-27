@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Bell, CheckCircle2, Loader2, Send } from 'lucide-react';
 import { dataAdapter } from '../../services/dataService';
+import { useAppFeedback } from '../ui/AppFeedback';
 import type { District, OrderRecord, Trade, WorkerRecord } from '../../types';
 
 interface NotificationsTabProps {
@@ -25,8 +26,23 @@ export function NotificationsTab({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
-  const [statusMsg, setStatusMsg] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const { showAlert, showToast } = useAppFeedback();
+  const [statusMsg, setStatusMsgRaw] = useState('');
+  const [errorMsg, setErrorMsgRaw] = useState('');
+  const setStatusMsg = useCallback(
+    (msg: string) => {
+      setStatusMsgRaw(msg);
+      if (msg) showToast(msg);
+    },
+    [showToast]
+  );
+  const setErrorMsg = useCallback(
+    (msg: string) => {
+      setErrorMsgRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
 
   const approvedWorkers = useMemo(
     () => workers.filter((w) => w.status === 'approved'),

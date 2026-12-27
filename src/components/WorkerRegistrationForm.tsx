@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Briefcase,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { DefaultAvatar } from './DefaultAvatar';
 import { TradeAccordionPicker } from './TradeAccordionPicker';
+import { useAppFeedback } from './ui/AppFeedback';
 import { dataAdapter } from '../services/dataService';
 import type {
   CvMode,
@@ -161,7 +162,15 @@ export function WorkerRegistrationForm({
 
   // Upload/submit states
   const [compressingTarget, setCompressingTarget] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState('');
+  const { showAlert } = useAppFeedback();
+  const [errorMsg, setErrorMsgRaw] = useState('');
+  const setErrorMsg = useCallback(
+    (msg: string) => {
+      setErrorMsgRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
   const [submitting, setSubmitting] = useState(false);
 
   const frontRef = useRef<HTMLInputElement | null>(null);
@@ -198,7 +207,7 @@ export function WorkerRegistrationForm({
     return () => {
       active = false;
     };
-  }, []);
+  }, [setErrorMsg]);
 
   const filteredDistricts = useMemo(
     () => districts.filter((d) => d.governorate_id === governorateId),

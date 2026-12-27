@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { DefaultAvatar } from '../DefaultAvatar';
 import { dataAdapter } from '../../services/dataService';
+import { useAppFeedback } from '../ui/AppFeedback';
 import type {
   District,
   EmployeeAvailabilityStatus,
@@ -150,7 +151,22 @@ export function WorkersTab({
 
   const [notesDraft, setNotesDraft] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [toast, setToast] = useState('');
+  const { showAlert, showToast } = useAppFeedback();
+  const [toast, setToastRaw] = useState('');
+  const setToast = useCallback(
+    (msg: string) => {
+      setToastRaw(msg);
+      if (!msg) return;
+      const isErr =
+        !/[\u0600-\u06FF]/.test(msg) ||
+        /تعذّر|يرجى|فشل|حدث خطأ|غير صحيح|غير مفعّل|غير مسموح|ممنوع|لا يمكن|صلاحية/.test(
+          msg
+        );
+      if (isErr) showAlert(msg);
+      else showToast(msg);
+    },
+    [showAlert, showToast]
+  );
   const [signedMediaUrls, setSignedMediaUrls] = useState<Record<string, string>>({});
 
   // نافذة «معاينة» التفاصيل الكاملة (البطاقات الثلاث المفصولة)
@@ -178,7 +194,14 @@ export function WorkersTab({
   // نافذة إدارة / إنشاء / إعادة تعيين كلمة سر مقدّم الخدمة (إدارة فقط)
   const [workerPassModal, setWorkerPassModal] = useState<WorkerRecord | null>(null);
   const [workerManualPass, setWorkerManualPass] = useState('');
-  const [workerPassError, setWorkerPassError] = useState('');
+  const [workerPassError, setWorkerPassErrorRaw] = useState('');
+  const setWorkerPassError = useCallback(
+    (msg: string) => {
+      setWorkerPassErrorRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
 
   // نافذة عرض كلمة السر المؤقتة لمرة واحدة
   const [tempCreds, setTempCreds] = useState<{

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { Logo } from '../components/Logo';
 import { TiltCard } from '../components/TiltCard';
+import { useAppFeedback } from '../components/ui/AppFeedback';
 import { useAdminShell } from '../context/admin-shell-context';
 import { isDemoMode } from '../lib/supabase';
 import { dataAdapter } from '../services/dataService';
@@ -12,9 +13,17 @@ export function AdminLoginPage() {
   const navigate = useNavigate();
   const { authChecked, hasAdminSession, refreshSession } = useAdminShell();
 
+  const { showAlert } = useAppFeedback();
   const [identifierInput, setIdentifierInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
-  const [loginError, setLoginError] = useState('');
+  const [loginError, setLoginErrorRaw] = useState('');
+  const setLoginError = useCallback(
+    (msg: string) => {
+      setLoginErrorRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!authChecked) {

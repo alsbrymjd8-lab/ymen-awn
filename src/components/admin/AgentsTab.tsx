@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Copy,
   Edit3,
@@ -15,6 +15,7 @@ import {
 import { DefaultAvatar } from '../DefaultAvatar';
 import { isDemoMode } from '../../lib/supabase';
 import { dataAdapter } from '../../services/dataService';
+import { useAppFeedback } from '../ui/AppFeedback';
 import type { Profile, WorkerGender, WorkerRecord } from '../../types';
 import { normalizeArabic } from '../../utils/arabicSearch';
 import {
@@ -72,8 +73,23 @@ export function AgentsTab({ profiles, workers, onRefresh }: AgentsTabProps) {
   // بحث + رسائل
   const [searchQuery, setSearchQuery] = useState('');
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState('');
-  const [errorToast, setErrorToast] = useState('');
+  const { showAlert, showToast } = useAppFeedback();
+  const [toast, setToastRaw] = useState('');
+  const [errorToast, setErrorToastRaw] = useState('');
+  const setToast = useCallback(
+    (msg: string) => {
+      setToastRaw(msg);
+      if (msg) showToast(msg);
+    },
+    [showToast]
+  );
+  const setErrorToast = useCallback(
+    (msg: string) => {
+      setErrorToastRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
 
   // نافذة عرض بيانات الدخول لمرة واحدة بعد الإنشاء أو إعادة التعيين
   const [tempCreds, setTempCreds] = useState<{
@@ -90,12 +106,26 @@ export function AgentsTab({ profiles, workers, onRefresh }: AgentsTabProps) {
   const [editGender, setEditGender] = useState<WorkerGender>('male');
   const [editUsername, setEditUsername] = useState('');
   const [editPhone, setEditPhone] = useState('');
-  const [editError, setEditError] = useState('');
+  const [editError, setEditErrorRaw] = useState('');
+  const setEditError = useCallback(
+    (msg: string) => {
+      setEditErrorRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
 
   // نافذة تغيير / إعادة تعيين كلمة السر (يدوية أو عشوائية مؤقتة)
   const [passTarget, setPassTarget] = useState<Profile | null>(null);
   const [manualNewPassword, setManualNewPassword] = useState('');
-  const [passError, setPassError] = useState('');
+  const [passError, setPassErrorRaw] = useState('');
+  const setPassError = useCallback(
+    (msg: string) => {
+      setPassErrorRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
 
   const agents = useMemo(
     () => profiles.filter((p) => p.role === 'agent'),

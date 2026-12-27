@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   CheckCircle2,
   KeyRound,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { isDemoMode } from '../../lib/supabase';
 import { dataAdapter, resetDemoPreviewState } from '../../services/dataService';
+import { useAppFeedback } from '../ui/AppFeedback';
 import type { AppSettings, CommissionType } from '../../types';
 import {
   DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_TYPE,
@@ -88,14 +89,43 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
     String(settings.inactivity_no_response_threshold ?? DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD)
   );
 
+  const { showAlert, showToast } = useAppFeedback();
   const [newPassword, setNewPassword] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
-  const [pwMsg, setPwMsg] = useState('');
-  const [pwError, setPwError] = useState('');
+  const [pwMsg, setPwMsgRaw] = useState('');
+  const [pwError, setPwErrorRaw] = useState('');
+  const setPwMsg = useCallback(
+    (msg: string) => {
+      setPwMsgRaw(msg);
+      if (msg) showToast(msg);
+    },
+    [showToast]
+  );
+  const setPwError = useCallback(
+    (msg: string) => {
+      setPwErrorRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
 
   const [saving, setSaving] = useState(false);
-  const [savedMsg, setSavedMsg] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const [savedMsg, setSavedMsgRaw] = useState('');
+  const [errorMsg, setErrorMsgRaw] = useState('');
+  const setSavedMsg = useCallback(
+    (msg: string) => {
+      setSavedMsgRaw(msg);
+      if (msg) showToast(msg);
+    },
+    [showToast]
+  );
+  const setErrorMsg = useCallback(
+    (msg: string) => {
+      setErrorMsgRaw(msg);
+      if (msg) showAlert(msg);
+    },
+    [showAlert]
+  );
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
