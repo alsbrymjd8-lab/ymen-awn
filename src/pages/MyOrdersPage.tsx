@@ -16,6 +16,7 @@ import { isDemoMode } from '../lib/supabase';
 import { dataAdapter } from '../services/dataService';
 import type { AppSettings, CustomerOrderTrackingView } from '../types';
 import { canonicalYemeniPhone, isValidCanonicalYemeniPhone } from '../utils/authIdentity';
+import { toArabicNetworkErrorMessage } from '../utils/networkError';
 import {
   readSavedCustomerOrders,
   removeCustomerOrderRef,
@@ -56,6 +57,7 @@ export function MyOrdersPage() {
   const [entries, setEntries] = useState<LoadedOrderEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [copiedToken, setCopiedToken] = useState(false);
 
   // البحث من جهاز آخر (يتطلب رقم الطلب + رمز التتبع السري + رقم الجوال)
@@ -83,6 +85,7 @@ export function MyOrdersPage() {
 
   const loadAllSavedOrders = useCallback(async (isManual = false) => {
     if (isManual) setRefreshing(true);
+    setLoadError('');
     try {
       const [loadedSettings] = await Promise.all([dataAdapter.getSettings()]);
       setSettings(loadedSettings);
@@ -109,6 +112,13 @@ export function MyOrdersPage() {
       );
 
       setEntries(results.filter((item): item is LoadedOrderEntry => item !== null));
+    } catch (err) {
+      setLoadError(
+        toArabicNetworkErrorMessage(
+          err,
+          'تعذّر تحديث الطلبات حالياً، يرجى التحقق من اتصال الإنترنت والمحاولة مجدداً.'
+        )
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -146,6 +156,15 @@ export function MyOrdersPage() {
 
         if (active) {
           setEntries(results.filter((item): item is LoadedOrderEntry => item !== null));
+        }
+      } catch (err) {
+        if (active) {
+          setLoadError(
+            toArabicNetworkErrorMessage(
+              err,
+              'تعذّر تحميل الطلبات حالياً، يرجى التحقق من اتصال الإنترنت.'
+            )
+          );
         }
       } finally {
         if (active) setLoading(false);
@@ -198,7 +217,9 @@ export function MyOrdersPage() {
       setLookupSuccess(`تمت إضافة الطلب ${view.order_code} إلى قائمتك على هذا الجهاز.`);
       await loadAllSavedOrders();
     } catch (err) {
-      setLookupError(err instanceof Error ? err.message : 'تعذّر البحث عن الطلب حالياً.');
+      setLookupError(
+        toArabicNetworkErrorMessage(err, 'تعذّر البحث عن الطلب حالياً، يرجى المحاولة مجدداً.')
+      );
     } finally {
       setLookupLoading(false);
     }
@@ -392,6 +413,23 @@ export function MyOrdersPage() {
       </section>
 
       {/* قائمة الطلبات */}
+      {loadError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--brand-emergency)]/35 bg-[var(--brand-emergency-soft)] px-4 py-3 text-xs font-bold text-[var(--brand-emergency)]"
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadAllSavedOrders(true)}
+            className="inline-flex items-center gap-1 rounded-xl bg-[var(--brand-emergency)] px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-[var(--brand-emergency-hover)]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>إعادة المحاولة</span>
+          </button>
+        </div>
+      )}
+
       {loading ? (
         <div className="space-y-3">
           <div className="h-40 animate-pulse rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)]" />

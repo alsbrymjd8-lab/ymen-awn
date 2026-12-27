@@ -33,7 +33,7 @@ const TOAST_DURATION_MS = 3000;
 
 const ARABIC_CHAR_RE = /[\u0600-\u06FF]/;
 const TECHNICAL_ERROR_RE =
-  /\b(PGRST\d*|SQLSTATE|JWT|CORS|TypeError|ReferenceError|SyntaxError|NetworkError|Edge Function|status code|non-2xx|schema cache|permission denied|row-level security|violates|duplicate key|foreign key|syntax error|unexpected token|internal server error|bad gateway|service unavailable|invalid input syntax|function .* does not exist|relation ".*" does not exist|column ".*" does not exist|42501|42883|22P02|23505|23503|P0001|Failed to fetch|Load failed|fetch failed|Invalid login credentials)\b/i;
+  /\b(PGRST\d*|SQLSTATE|JWT|CORS|TypeError|ReferenceError|SyntaxError|NetworkError|Edge Function|status code|non-2xx|schema cache|permission denied|row-level security|violates|duplicate key|foreign key|syntax error|unexpected token|internal server error|bad gateway|service unavailable|invalid input syntax|function .* does not exist|relation ".*" does not exist|column ".*" does not exist|42501|42883|22P02|23505|23503|P0001|Failed to fetch|Load failed|fetch failed|timed out|timeout|AbortError|ETIMEDOUT|ECONN\w*|Invalid login credentials)\b/i;
 
 /**
  * يحوّل رسائل الأخطاء التقنية إلى رسالة عربية واضحة ومبسّطة للمستخدم النهائي،
@@ -54,7 +54,11 @@ function sanitizeUserAlertMessage(raw: string): string {
       lower.includes('failed to fetch') ||
       lower.includes('networkerror') ||
       lower.includes('load failed') ||
-      lower.includes('fetch failed')
+      lower.includes('fetch failed') ||
+      lower.includes('timeout') ||
+      lower.includes('timed out') ||
+      lower.includes('aborterror') ||
+      lower.includes('etimedout')
     ) {
       return 'تعذّر الاتصال بالخادم. يرجى التحقق من اتصال الإنترنت والمحاولة مرة أخرى.';
     }

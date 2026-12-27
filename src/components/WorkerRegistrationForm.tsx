@@ -20,6 +20,7 @@ import {
 import { DefaultAvatar } from './DefaultAvatar';
 import { TradeAccordionPicker } from './TradeAccordionPicker';
 import { useAppFeedback } from './ui/AppFeedback';
+import { readFormDraft, useFormDraft } from '../hooks/useFormDraft';
 import { dataAdapter } from '../services/dataService';
 import type {
   CvMode,
@@ -40,7 +41,44 @@ import {
   checkProfileTextForContactInfo,
 } from '../utils/chatFilter';
 import { MAX_UPLOAD_FILE_BYTES, MAX_WORKER_BIO_LENGTH } from '../utils/constants';
+import { readCatalogCache } from '../utils/catalogCache';
 import { compressImageToBase64 } from '../utils/image';
+import { toArabicNetworkErrorMessage } from '../utils/networkError';
+
+interface WorkerRegDraft {
+  workerCategory: WorkerCategory;
+  fullName: string;
+  gender: WorkerGender | '';
+  selectedTradeIds: string[];
+  customTrade: string;
+  experienceYears: string;
+  phone: string;
+  altPhones: string[];
+  governorateId: string;
+  districtId: string;
+  useManualArea: boolean;
+  customAreaText: string;
+  exactAddress: string;
+  homeOrigin: string;
+  docType: WorkerIdDocType;
+  bio: string;
+  selectedDays: string[];
+  availFrom: string;
+  availTo: string;
+  acceptsEmergency: boolean;
+  jobTitle: string;
+  specialization: string;
+  educationDegree: string;
+  educationInstitution: string;
+  expectedSalary: string;
+  workScheduleType: WorkScheduleType;
+  employeeSkillsText: string;
+  cvMode: CvMode;
+  cvSummary: string;
+  cvExperiencesText: string;
+  cvCoursesText: string;
+  cvLanguagesText: string;
+}
 
 const MAX_WORK_PHOTOS = 6;
 const MAX_PORTFOLIO_PDFS = 3;
@@ -89,76 +127,204 @@ export function WorkerRegistrationForm({
   agentName,
   onSuccess,
 }: WorkerRegistrationFormProps) {
-  const [categories, setCategories] = useState<TradeCategory[]>([]);
-  const [trades, setTrades] = useState<Trade[]>([]);
-  const [governorates, setGovernorates] = useState<Governorate[]>([]);
-  const [districts, setDistricts] = useState<District[]>([]);
-  const [loadingCatalogs, setLoadingCatalogs] = useState(true);
+  const draftKey = mode === 'agent' ? 'agent_worker_reg' : 'self_worker_reg';
+  const [initialDraft] = useState<Partial<WorkerRegDraft> | null>(() =>
+    readFormDraft<WorkerRegDraft>(draftKey)
+  );
+
+  const [categories, setCategories] = useState<TradeCategory[]>(
+    () => readCatalogCache<TradeCategory[]>('trade_categories') ?? []
+  );
+  const [trades, setTrades] = useState<Trade[]>(
+    () => readCatalogCache<Trade[]>('trades') ?? []
+  );
+  const [governorates, setGovernorates] = useState<Governorate[]>(
+    () => readCatalogCache<Governorate[]>('governorates') ?? []
+  );
+  const [districts, setDistricts] = useState<District[]>(
+    () => readCatalogCache<District[]>('districts') ?? []
+  );
+  const [loadingCatalogs, setLoadingCatalogs] = useState(() => {
+    const c = readCatalogCache<TradeCategory[]>('trade_categories');
+    const t = readCatalogCache<Trade[]>('trades');
+    const g = readCatalogCache<Governorate[]>('governorates');
+    const d = readCatalogCache<District[]>('districts');
+    return !(c?.length && t?.length && g?.length && d?.length);
+  });
+  const [catalogLoadFailed, setCatalogLoadFailed] = useState(false);
+  const [catalogRetryKey, setCatalogRetryKey] = useState(0);
 
   // الفئة الكبرى: حرفي يومي | موظف رسمي (B2B)
-  const [workerCategory, setWorkerCategory] = useState<WorkerCategory>('craftsman');
+  const [workerCategory, setWorkerCategory] = useState<WorkerCategory>(
+    () => initialDraft?.workerCategory ?? 'craftsman'
+  );
 
   // Core fields
-  const [fullName, setFullName] = useState('');
-  const [gender, setGender] = useState<WorkerGender | ''>('');
-  const [selectedTradeIds, setSelectedTradeIds] = useState<string[]>([]);
-  const [customTrade, setCustomTrade] = useState('');
-  const [experienceYears, setExperienceYears] = useState('0');
-  const [phone, setPhone] = useState('');
-  const [altPhones, setAltPhones] = useState<string[]>(['']);
+  const [fullName, setFullName] = useState(() => initialDraft?.fullName ?? '');
+  const [gender, setGender] = useState<WorkerGender | ''>(
+    () => initialDraft?.gender ?? ''
+  );
+  const [selectedTradeIds, setSelectedTradeIds] = useState<string[]>(
+    () => initialDraft?.selectedTradeIds ?? []
+  );
+  const [customTrade, setCustomTrade] = useState(() => initialDraft?.customTrade ?? '');
+  const [experienceYears, setExperienceYears] = useState(
+    () => initialDraft?.experienceYears ?? '0'
+  );
+  const [phone, setPhone] = useState(() => initialDraft?.phone ?? '');
+  const [altPhones, setAltPhones] = useState<string[]>(
+    () => (initialDraft?.altPhones?.length ? initialDraft.altPhones : [''])
+  );
 
   // Location
-  const [governorateId, setGovernorateId] = useState('');
-  const [districtId, setDistrictId] = useState('');
-  const [useManualArea, setUseManualArea] = useState(false);
-  const [customAreaText, setCustomAreaText] = useState('');
-  const [exactAddress, setExactAddress] = useState('');
-  const [homeOrigin, setHomeOrigin] = useState('');
+  const [governorateId, setGovernorateId] = useState(
+    () => initialDraft?.governorateId ?? ''
+  );
+  const [districtId, setDistrictId] = useState(() => initialDraft?.districtId ?? '');
+  const [useManualArea, setUseManualArea] = useState(
+    () => Boolean(initialDraft?.useManualArea)
+  );
+  const [customAreaText, setCustomAreaText] = useState(
+    () => initialDraft?.customAreaText ?? ''
+  );
+  const [exactAddress, setExactAddress] = useState(() => initialDraft?.exactAddress ?? '');
+  const [homeOrigin, setHomeOrigin] = useState(() => initialDraft?.homeOrigin ?? '');
 
-  // ID docs (strictly one type)
-  const [docType, setDocType] = useState<WorkerIdDocType>('national_id');
+  // ID docs (strictly one type — صور الهوية لا تُخزن في localStorage مطلقاً)
+  const [docType, setDocType] = useState<WorkerIdDocType>(
+    () => initialDraft?.docType ?? 'national_id'
+  );
   const [idFrontUrl, setIdFrontUrl] = useState<string | null>(null);
   const [idBackUrl, setIdBackUrl] = useState<string | null>(null);
 
   // Optional professional profile (avatar & bio)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [bio, setBio] = useState('');
+  const [bio, setBio] = useState(() => initialDraft?.bio ?? '');
 
   // Craftsman: work photos, private portfolio PDFs, weekly schedule
   const [workPhotos, setWorkPhotos] = useState<string[]>([]);
   const [portfolioPdfs, setPortfolioPdfs] = useState<File[]>([]);
-  const [selectedDays, setSelectedDays] = useState<string[]>([
-    'sat',
-    'sun',
-    'mon',
-    'tue',
-    'wed',
-    'thu',
-  ]);
-  const [availFrom, setAvailFrom] = useState('08:00');
-  const [availTo, setAvailTo] = useState('20:00');
-  const [acceptsEmergency, setAcceptsEmergency] = useState(false);
+  const [selectedDays, setSelectedDays] = useState<string[]>(() =>
+    initialDraft?.selectedDays?.length
+      ? initialDraft.selectedDays
+      : ['sat', 'sun', 'mon', 'tue', 'wed', 'thu']
+  );
+  const [availFrom, setAvailFrom] = useState(() => initialDraft?.availFrom ?? '08:00');
+  const [availTo, setAvailTo] = useState(() => initialDraft?.availTo ?? '20:00');
+  const [acceptsEmergency, setAcceptsEmergency] = useState(
+    () => Boolean(initialDraft?.acceptsEmergency)
+  );
 
   // Employee (B2B): profile, cv_mode, pdf/form/both, certificates
-  const [jobTitle, setJobTitle] = useState('');
-  const [specialization, setSpecialization] = useState('');
-  const [educationDegree, setEducationDegree] = useState('');
-  const [educationInstitution, setEducationInstitution] = useState('');
-  const [expectedSalary, setExpectedSalary] = useState('');
-  const [workScheduleType, setWorkScheduleType] = useState<WorkScheduleType>('full_time');
-  const [employeeSkillsText, setEmployeeSkillsText] = useState('');
-  const [cvMode, setCvMode] = useState<CvMode>('pdf');
+  const [jobTitle, setJobTitle] = useState(() => initialDraft?.jobTitle ?? '');
+  const [specialization, setSpecialization] = useState(
+    () => initialDraft?.specialization ?? ''
+  );
+  const [educationDegree, setEducationDegree] = useState(
+    () => initialDraft?.educationDegree ?? ''
+  );
+  const [educationInstitution, setEducationInstitution] = useState(
+    () => initialDraft?.educationInstitution ?? ''
+  );
+  const [expectedSalary, setExpectedSalary] = useState(
+    () => initialDraft?.expectedSalary ?? ''
+  );
+  const [workScheduleType, setWorkScheduleType] = useState<WorkScheduleType>(
+    () => initialDraft?.workScheduleType ?? 'full_time'
+  );
+  const [employeeSkillsText, setEmployeeSkillsText] = useState(
+    () => initialDraft?.employeeSkillsText ?? ''
+  );
+  const [cvMode, setCvMode] = useState<CvMode>(() => initialDraft?.cvMode ?? 'pdf');
   const [cvFile, setCvFile] = useState<File | null>(null);
-  const [cvSummary, setCvSummary] = useState('');
-  const [cvExperiencesText, setCvExperiencesText] = useState('');
-  const [cvCoursesText, setCvCoursesText] = useState('');
-  const [cvLanguagesText, setCvLanguagesText] = useState('');
+  const [cvSummary, setCvSummary] = useState(() => initialDraft?.cvSummary ?? '');
+  const [cvExperiencesText, setCvExperiencesText] = useState(
+    () => initialDraft?.cvExperiencesText ?? ''
+  );
+  const [cvCoursesText, setCvCoursesText] = useState(
+    () => initialDraft?.cvCoursesText ?? ''
+  );
+  const [cvLanguagesText, setCvLanguagesText] = useState(
+    () => initialDraft?.cvLanguagesText ?? ''
+  );
   const [certificateFiles, setCertificateFiles] = useState<File[]>([]);
 
-  // Password (self only) & policies
+  // Password (self only — لا تُخزن في المسودة مطلقاً) & policies
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [policiesAccepted, setPoliciesAccepted] = useState(false);
+
+  const workerDraftSnapshot = useMemo<Record<string, unknown>>(
+    () => ({
+      workerCategory,
+      fullName,
+      gender,
+      selectedTradeIds,
+      customTrade,
+      experienceYears,
+      phone,
+      altPhones,
+      governorateId,
+      districtId,
+      useManualArea,
+      customAreaText,
+      exactAddress,
+      homeOrigin,
+      docType,
+      bio,
+      selectedDays,
+      availFrom,
+      availTo,
+      acceptsEmergency,
+      jobTitle,
+      specialization,
+      educationDegree,
+      educationInstitution,
+      expectedSalary,
+      workScheduleType,
+      employeeSkillsText,
+      cvMode,
+      cvSummary,
+      cvExperiencesText,
+      cvCoursesText,
+      cvLanguagesText,
+    }),
+    [
+      workerCategory,
+      fullName,
+      gender,
+      selectedTradeIds,
+      customTrade,
+      experienceYears,
+      phone,
+      altPhones,
+      governorateId,
+      districtId,
+      useManualArea,
+      customAreaText,
+      exactAddress,
+      homeOrigin,
+      docType,
+      bio,
+      selectedDays,
+      availFrom,
+      availTo,
+      acceptsEmergency,
+      jobTitle,
+      specialization,
+      educationDegree,
+      educationInstitution,
+      expectedSalary,
+      workScheduleType,
+      employeeSkillsText,
+      cvMode,
+      cvSummary,
+      cvExperiencesText,
+      cvCoursesText,
+      cvLanguagesText,
+    ]
+  );
+  const { hasDraft, clearDraft } = useFormDraft(draftKey, workerDraftSnapshot);
 
   // Upload/submit states
   const [compressingTarget, setCompressingTarget] = useState<string | null>(null);
@@ -195,11 +361,33 @@ export function WorkerRegistrationForm({
         setTrades(tradeList);
         setGovernorates(govs);
         setDistricts(dists);
+        setCatalogLoadFailed(false);
         const defaultGov = govs.find((g) => g.name.includes('أمانة العاصمة')) ?? govs[0];
-        if (defaultGov) setGovernorateId(defaultGov.id);
+        if (defaultGov) setGovernorateId((prev) => prev || defaultGov.id);
       })
-      .catch(() => {
-        if (active) setErrorMsg('تعذّر تحميل القوائم، يرجى المحاولة مرة أخرى.');
+      .catch((err) => {
+        if (!active) return;
+        const c = readCatalogCache<TradeCategory[]>('trade_categories');
+        const t = readCatalogCache<Trade[]>('trades');
+        const g = readCatalogCache<Governorate[]>('governorates');
+        const d = readCatalogCache<District[]>('districts');
+        if (c?.length && t?.length && g?.length && d?.length) {
+          setCategories(c);
+          setTrades(t);
+          setGovernorates(g);
+          setDistricts(d);
+          const defaultGov = g.find((item) => item.name.includes('أمانة العاصمة')) ?? g[0];
+          if (defaultGov) setGovernorateId((prev) => prev || defaultGov.id);
+          setCatalogLoadFailed(false);
+        } else {
+          setCatalogLoadFailed(true);
+          setErrorMsg(
+            toArabicNetworkErrorMessage(
+              err,
+              'تعذّر تحميل القوائم بسبب الشبكة، يرجى المحاولة مرة أخرى.'
+            )
+          );
+        }
       })
       .finally(() => {
         if (active) setLoadingCatalogs(false);
@@ -207,7 +395,7 @@ export function WorkerRegistrationForm({
     return () => {
       active = false;
     };
-  }, [setErrorMsg]);
+  }, [setErrorMsg, catalogRetryKey]);
 
   const filteredDistricts = useMemo(
     () => districts.filter((d) => d.governorate_id === governorateId),
@@ -325,10 +513,12 @@ export function WorkerRegistrationForm({
     setConfirmPassword('');
     setPoliciesAccepted(false);
     setErrorMsg('');
+    clearDraft();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg('');
 
     if (fullName.trim().length < 3) {
@@ -513,6 +703,7 @@ export function WorkerRegistrationForm({
       });
 
       const savedName = fullName.trim();
+      clearDraft();
       if (mode === 'agent') {
         resetForm();
       }
@@ -524,7 +715,10 @@ export function WorkerRegistrationForm({
       });
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'حدث خطأ أثناء حفظ بيانات التسجيل.'
+        toArabicNetworkErrorMessage(
+          err,
+          'حدث خطأ أثناء حفظ بيانات التسجيل، يرجى المحاولة مرة أخرى.'
+        )
       );
     } finally {
       setSubmitting(false);
@@ -533,12 +727,39 @@ export function WorkerRegistrationForm({
 
   return (
     <form onSubmit={handleSubmit} className="w-full min-w-0 max-w-full space-y-4 overflow-x-clip">
+      {hasDraft && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-500/30 bg-sky-500/8 px-3.5 py-2 text-[11px] font-bold text-sky-900 dark:text-sky-100">
+          <span>تم حفظ مسودة البيانات النصية تلقائياً (دون الصور أو كلمة السر).</span>
+          <button
+            type="button"
+            onClick={resetForm}
+            className="inline-flex items-center gap-1 rounded-xl border border-sky-500/40 bg-[var(--surface-card)] px-2.5 py-1 text-[11px] font-black text-sky-700 transition hover:bg-sky-500/15 dark:text-sky-300"
+          >
+            <Trash2 className="h-3 w-3" />
+            <span>مسح المسودة</span>
+          </button>
+        </div>
+      )}
+
       {errorMsg && (
         <div
           role="alert"
-          className="break-words rounded-2xl border border-[var(--brand-emergency)]/35 bg-[var(--brand-emergency-soft)] px-4 py-3 text-xs font-bold leading-5 text-[var(--brand-emergency)] sm:text-sm"
+          className="flex flex-wrap items-center justify-between gap-2 break-words rounded-2xl border border-[var(--brand-emergency)]/35 bg-[var(--brand-emergency-soft)] px-4 py-3 text-xs font-bold leading-5 text-[var(--brand-emergency)] sm:text-sm"
         >
-          {errorMsg}
+          <span className="min-w-0 flex-1">{errorMsg}</span>
+          {catalogLoadFailed && (
+            <button
+              type="button"
+              onClick={() => {
+                setLoadingCatalogs(true);
+                setErrorMsg('');
+                setCatalogRetryKey((k) => k + 1);
+              }}
+              className="shrink-0 rounded-xl bg-[var(--brand-emergency)] px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-[var(--brand-emergency-hover)]"
+            >
+              إعادة المحاولة
+            </button>
+          )}
         </div>
       )}
 
@@ -1471,7 +1692,7 @@ export function WorkerRegistrationForm({
       <button
         type="submit"
         disabled={submitting || loadingCatalogs}
-        className={`flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-4 text-sm font-black text-white shadow-[var(--shadow-float)] transition disabled:opacity-60 sm:text-base ${
+        className={`flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-4 text-sm font-black text-white shadow-[var(--shadow-float)] transition disabled:cursor-not-allowed disabled:opacity-60 sm:text-base ${
           workerCategory === 'employee'
             ? 'bg-indigo-600 hover:bg-indigo-700'
             : 'bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)]'
@@ -1480,7 +1701,7 @@ export function WorkerRegistrationForm({
         {submitting ? (
           <>
             <Loader2 className="h-5 w-5 animate-spin" />
-            <span>جاري حفظ البيانات...</span>
+            <span>جارٍ الإرسال...</span>
           </>
         ) : (
           <span>

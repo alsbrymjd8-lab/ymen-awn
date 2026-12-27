@@ -36,6 +36,7 @@ import { UNIFIED_SUPPORT_PHONE } from '../utils/constants';
 import type { SavedCustomerOrderRef } from '../utils/customerOrdersStorage';
 import { compressImageToBase64 } from '../utils/image';
 import { buildWhatsAppUrl } from '../utils/phone';
+import { toArabicNetworkErrorMessage } from '../utils/networkError';
 import { getWorkerBadgeMetaById } from '../utils/workerBadges';
 
 const OrderChatPanel = lazy(() =>
@@ -244,6 +245,7 @@ export function CustomerOrderCard({
   };
 
   const handleSubmitPayment = async () => {
+    if (submittingPayment) return;
     setActionError('');
     setActionSuccess('');
     if (!disclaimerAccepted) {
@@ -271,13 +273,25 @@ export function CustomerOrderCard({
         await onRefresh();
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'حدث خطأ أثناء رفع السند.');
+      setActionError(
+        toArabicNetworkErrorMessage(err, 'حدث خطأ أثناء رفع السند، يرجى المحاولة مرة أخرى.')
+      );
     } finally {
       setSubmittingPayment(false);
     }
   };
 
+  const handleReuploadSelect = () => {
+    if (!disclaimerAccepted) {
+      setDisclaimerAccepted(true);
+    }
+    window.setTimeout(() => {
+      fileInputRef.current?.click();
+    }, 50);
+  };
+
   const handleCancelOrder = async () => {
+    if (cancelling) return;
     setActionError('');
     setActionSuccess('');
     setCancelling(true);
@@ -296,13 +310,14 @@ export function CustomerOrderCard({
         await onRefresh();
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'تعذّر تنفيذ الإلغاء.');
+      setActionError(toArabicNetworkErrorMessage(err, 'تعذّر تنفيذ الإلغاء.'));
     } finally {
       setCancelling(false);
     }
   };
 
   const handleSubmitRating = async () => {
+    if (submittingRating) return;
     setActionError('');
     setActionSuccess('');
     setSubmittingRating(true);
@@ -322,7 +337,7 @@ export function CustomerOrderCard({
         await onRefresh();
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'تعذّر إرسال التقييم.');
+      setActionError(toArabicNetworkErrorMessage(err, 'تعذّر إرسال التقييم.'));
     } finally {
       setSubmittingRating(false);
     }
@@ -571,6 +586,33 @@ export function CustomerOrderCard({
 
             {view.status === 'quoted' && (
               <div className="space-y-3">
+                {view.payment_rejection_reason && (
+                  <div
+                    role="alert"
+                    className="space-y-2.5 rounded-2xl border border-amber-500/45 bg-amber-500/10 p-3.5 text-amber-950 dark:text-amber-100"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-xs font-black sm:text-sm">
+                          تم رفض صورة سند الدفع السابق
+                        </p>
+                        <p className="text-xs font-bold leading-5">
+                          السبب: {view.payment_rejection_reason}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleReuploadSelect}
+                      className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-black text-white transition hover:bg-indigo-700"
+                    >
+                      <Camera className="h-4 w-4" />
+                      <span>إعادة رفع صورة السند</span>
+                    </button>
+                  </div>
+                )}
+
                 <div className="rounded-2xl bg-indigo-950 p-4 text-white">
                   <span className="block text-[11px] font-semibold text-indigo-200">
                     عمولة وساطة عون فقط (لا تشمل راتب الموظف)
@@ -648,7 +690,13 @@ export function CustomerOrderCard({
                             className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-indigo-500/60 bg-[var(--surface-card)] px-4 py-3 text-xs font-extrabold text-[var(--text-primary)]"
                           >
                             {compressing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4 text-indigo-600" />}
-                            <span>{compressing ? 'جاري ضغط السند...' : 'رفع صورة سند الدفع'}</span>
+                            <span>
+                              {compressing
+                                ? 'جاري ضغط السند...'
+                                : view.payment_rejection_reason
+                                  ? 'إعادة رفع صورة السند'
+                                  : 'رفع صورة سند الدفع'}
+                            </span>
                           </button>
                         )}
                         <button
@@ -658,7 +706,13 @@ export function CustomerOrderCard({
                           className="flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-black text-white disabled:opacity-50"
                         >
                           {submittingPayment ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-                          <span>إرسال سند الدفع</span>
+                          <span>
+                            {submittingPayment
+                              ? 'جارٍ الإرسال...'
+                              : view.payment_rejection_reason
+                                ? 'إعادة إرسال سند الدفع'
+                                : 'إرسال سند الدفع'}
+                          </span>
                         </button>
                       </>
                     )}
@@ -712,6 +766,33 @@ export function CustomerOrderCard({
 
             {view.status === 'quoted' && (
               <div className="space-y-3.5">
+                {view.payment_rejection_reason && (
+                  <div
+                    role="alert"
+                    className="space-y-2.5 rounded-2xl border border-amber-500/45 bg-amber-500/10 p-3.5 text-amber-950 dark:text-amber-100"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-xs font-black sm:text-sm">
+                          تم رفض صورة سند الدفع السابق
+                        </p>
+                        <p className="text-xs font-bold leading-5">
+                          السبب: {view.payment_rejection_reason}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleReuploadSelect}
+                      className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 py-2 text-xs font-black text-white transition hover:bg-[var(--brand-primary-hover)]"
+                    >
+                      <Camera className="h-4 w-4" />
+                      <span>إعادة رفع صورة السند</span>
+                    </button>
+                  </div>
+                )}
+
                 <div className="rounded-2xl bg-[var(--brand-secondary)] p-4 text-white">
                   <span className="block text-[11px] font-semibold text-slate-300">
                     السعر النهائي الشامل
@@ -859,7 +940,9 @@ export function CustomerOrderCard({
                             <span>
                               {compressing
                                 ? 'جاري ضغط السند...'
-                                : 'رفع صورة سند الدفع (كاميرا / معرض)'}
+                                : view.payment_rejection_reason
+                                  ? 'إعادة رفع صورة السند (كاميرا / معرض)'
+                                  : 'رفع صورة سند الدفع (كاميرا / معرض)'}
                             </span>
                           </button>
                         )}
@@ -875,7 +958,13 @@ export function CustomerOrderCard({
                           ) : (
                             <Upload className="h-4 w-4" />
                           )}
-                          <span>إرسال سند الدفع وتأكيد الموافقة</span>
+                          <span>
+                            {submittingPayment
+                              ? 'جارٍ الإرسال...'
+                              : view.payment_rejection_reason
+                                ? 'إعادة إرسال سند الدفع'
+                                : 'إرسال سند الدفع وتأكيد الموافقة'}
+                          </span>
                         </button>
                       </>
                     )}

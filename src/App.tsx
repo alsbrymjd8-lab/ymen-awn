@@ -8,7 +8,7 @@ import { DemoPreviewBanner } from './components/DemoPreviewBanner';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { MaintenanceScreen } from './components/MaintenanceScreen';
-import { OfflineBanner } from './components/OfflineBanner';
+import { NetworkStatusBanner } from './components/NetworkStatusBanner';
 import { PauseOrdersBanner } from './components/PauseOrdersBanner';
 import { RoleGate } from './components/RoleGate';
 import { ThemeProvider } from './context/ThemeContext';
@@ -257,7 +257,7 @@ function AppShell() {
   if (showRoleGate) {
     return (
       <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--surface-bg)] text-[var(--text-primary)]">
-        <OfflineBanner />
+        <NetworkStatusBanner />
         <DemoPreviewBanner />
         <main className="flex w-full min-w-0 max-w-full flex-1 flex-col overflow-x-clip">
           <RoleGate onSelectRole={() => setSelectedRoleState(getSelectedRole())} />
@@ -281,7 +281,7 @@ function AppShell() {
   // 4) واجهة العميل الرئيسية فقط (قسم الحرفيين والمناديب والإدارة جميعها معزولة في أغلفة مستقلة)
   return (
     <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--surface-bg)] text-[var(--text-primary)]">
-      <OfflineBanner />
+      <NetworkStatusBanner />
       <DemoPreviewBanner />
       <PauseOrdersBanner settings={platformSettings} />
       <Header />

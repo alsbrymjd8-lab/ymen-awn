@@ -18,6 +18,7 @@ import {
   MessageCircle,
   MessageSquare,
   PhoneCall,
+  Plus,
   Save,
   Search,
   Send,
@@ -41,6 +42,7 @@ import type {
   Governorate,
   OrderMessageRecord,
   OrderRecord,
+  OrderSource,
   OrderStatusV2,
   OrderType,
   PayoutMethod,
@@ -52,6 +54,8 @@ import { formatYerAmount } from '../../utils/adminFinance';
 import { normalizeArabic } from '../../utils/arabicSearch';
 import { calculateOrderCommission, computeStoredWorkerNetPayout } from '../../utils/commission';
 import { buildWhatsAppUrl } from '../../utils/phone';
+import { AdminPhoneOrderModal } from './AdminPhoneOrderModal';
+import { RejectReceiptModal } from './RejectReceiptModal';
 
 const STATUS_FILTERS: ReadonlyArray<{ key: 'all' | OrderStatusV2; label: string }> = [
   { key: 'all', label: 'الكل' },
@@ -120,6 +124,21 @@ const LOCATION_MATCH_LABEL: Record<CandidateWorkerView['location_match_level'], 
   governorate: 'نفس المحافظة',
   remote: 'عن بُعد',
   other: 'منطقة أخرى',
+};
+
+const ORDER_SOURCE_BADGE: Record<Exclude<OrderSource, 'web'>, { label: string; cls: string }> = {
+  phone: {
+    label: 'طلب هاتفي',
+    cls: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  },
+  whatsapp: {
+    label: 'طلب واتساب',
+    cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  },
+  admin: {
+    label: 'إدخال إداري',
+    cls: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  },
 };
 
 const FIELD_STEPS: ReadonlyArray<{ status: OrderStatusV2; label: string }> = [
@@ -337,6 +356,7 @@ function DailyOrderEditor({
 
   const { showAlert, showToast } = useAppFeedback();
   const [busy, setBusy] = useState(false);
+  const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [msg, setMsgRaw] = useState('');
   const [errMsg, setErrMsgRaw] = useState('');
   const setMsg = useCallback(
@@ -1232,6 +1252,13 @@ function DailyOrderEditor({
               </span>
             </div>
 
+            {order.payment_rejection_reason && !order.payment_verified && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-200">
+                سبب الرفض السابق للسند: {order.payment_rejection_reason}
+                {order.status === 'quoted' ? ' (بانتظار إعادة الرفع من العميل)' : ''}
+              </div>
+            )}
+
             {/* خيار إظهار GPS لمقدّم الخدمة (يظهر فقط بعد تأكيد الدفع وعند وجود GPS) */}
             {order.payment_verified && hasGps && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-500/35 bg-sky-500/10 px-3 py-2.5">
@@ -1273,6 +1300,8 @@ function DailyOrderEditor({
                       final_price: calc.final_price,
                       scheduled_at_note: scheduledNote.trim() || null,
                       payment_verified: true,
+                      payment_rejection_reason: null,
+                      payment_rejected_at: null,
                       status: 'confirmed',
                     },
                     'تم تأكيد استلام الدفع وإشعار مقدّم الخدمة.',
@@ -1309,6 +1338,23 @@ function DailyOrderEditor({
                 <Bell className="h-3.5 w-3.5" />
                 <span>تأكيد استلام الدفع + إشعار مقدّم الخدمة</span>
               </button>
+
+              {(order.status === 'payment_submitted' ||
+                (!order.payment_verified &&
+                  Boolean(order.payment_receipt_path) &&
+                  order.status !== 'quoted' &&
+                  order.status !== 'completed' &&
+                  order.status !== 'cancelled')) && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setRejectModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--brand-emergency)]/40 bg-[var(--brand-emergency-soft)] px-3.5 py-2 font-black text-[var(--brand-emergency)] transition hover:bg-[var(--brand-emergency)] hover:text-white disabled:opacity-50"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  <span>رفض السند</span>
+                </button>
+              )}
 
               {selectedWorker && (
                 <a
@@ -1720,6 +1766,25 @@ function DailyOrderEditor({
           </div>
         )}
       </div>
+
+      <RejectReceiptModal
+        isOpen={rejectModalOpen}
+        orderCode={order.order_code}
+        busy={busy}
+        onClose={() => setRejectModalOpen(false)}
+        onConfirm={async (reason) => {
+          await runUpdate(
+            {
+              status: 'quoted',
+              payment_verified: false,
+              payment_rejection_reason: reason,
+              payment_rejected_at: new Date().toISOString(),
+            },
+            'تم رفض سند الدفع وإعادة الطلب لحالة «تم التسعير» لإعادة الرفع.'
+          );
+          setRejectModalOpen(false);
+        }}
+      />
     </div>
   );
 }
@@ -1750,6 +1815,7 @@ function EmployeeB2bOrderEditor({
   const [adminNotes, setAdminNotes] = useState(order.admin_notes ?? '');
   const { showAlert, showToast } = useAppFeedback();
   const [busy, setBusy] = useState(false);
+  const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [msg, setMsgRaw] = useState('');
   const [errMsg, setErrMsgRaw] = useState('');
   const setMsg = useCallback(
@@ -2040,6 +2106,13 @@ function EmployeeB2bOrderEditor({
           </span>
         </div>
 
+        {order.payment_rejection_reason && !order.payment_verified && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-200">
+            سبب الرفض السابق للسند: {order.payment_rejection_reason}
+            {order.status === 'quoted' ? ' (بانتظار إعادة الرفع من العميل)' : ''}
+          </div>
+        )}
+
         <div className="flex flex-wrap gap-2">
           {!order.payment_verified && (
             <button
@@ -2047,7 +2120,12 @@ function EmployeeB2bOrderEditor({
               disabled={busy}
               onClick={() =>
                 void runUpdate(
-                  { payment_verified: true, status: 'confirmed' },
+                  {
+                    payment_verified: true,
+                    payment_rejection_reason: null,
+                    payment_rejected_at: null,
+                    status: 'confirmed',
+                  },
                   'تم تأكيد استلام عمولة الشركة.'
                 )
               }
@@ -2055,6 +2133,23 @@ function EmployeeB2bOrderEditor({
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
               <span>تأكيد استلام الدفع</span>
+            </button>
+          )}
+
+          {(order.status === 'payment_submitted' ||
+            (!order.payment_verified &&
+              Boolean(order.payment_receipt_path) &&
+              order.status !== 'quoted' &&
+              order.status !== 'completed' &&
+              order.status !== 'cancelled')) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setRejectModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--brand-emergency)]/40 bg-[var(--brand-emergency-soft)] px-3.5 py-2 font-black text-[var(--brand-emergency)] transition hover:bg-[var(--brand-emergency)] hover:text-white disabled:opacity-50"
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              <span>رفض السند</span>
             </button>
           )}
 
@@ -2151,6 +2246,25 @@ function EmployeeB2bOrderEditor({
           )}
         </div>
       </div>
+
+      <RejectReceiptModal
+        isOpen={rejectModalOpen}
+        orderCode={order.order_code}
+        busy={busy}
+        onClose={() => setRejectModalOpen(false)}
+        onConfirm={async (reason) => {
+          await runUpdate(
+            {
+              status: 'quoted',
+              payment_verified: false,
+              payment_rejection_reason: reason,
+              payment_rejected_at: new Date().toISOString(),
+            },
+            'تم رفض سند الدفع وإعادة طلب الشركة لحالة «تم التسعير» لإعادة الرفع.'
+          );
+          setRejectModalOpen(false);
+        }}
+      />
     </div>
   );
 }
@@ -2176,6 +2290,7 @@ export function OrdersTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [violations, setViolations] = useState<ChatViolationRecord[]>([]);
+  const [phoneModalOpen, setPhoneModalOpen] = useState(false);
 
   const loadViolations = useCallback(async () => {
     try {
@@ -2284,37 +2399,48 @@ export function OrdersTab({
 
   return (
     <div className="space-y-3.5">
-      {/* المبدّل العلوي: الطلبات اليومية | طلبات الشركات (B2B) */}
-      <div className="grid grid-cols-2 gap-2">
+      {/* المبدّل العلوي: الطلبات اليومية | طلبات الشركات (B2B) + زر إضافة طلب هاتفي */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setOrderTypeTab('daily');
+              setExpandedId(null);
+            }}
+            className={`inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-black transition ${
+              orderTypeTab === 'daily'
+                ? 'bg-[var(--brand-primary)] text-white shadow-xs'
+                : 'border border-[var(--border-soft)] bg-[var(--surface-card)] text-[var(--text-secondary)]'
+            }`}
+          >
+            <UserCheck className="h-4 w-4" />
+            <span>الطلبات اليومية ({dailyCount})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOrderTypeTab('employee');
+              setExpandedId(null);
+            }}
+            className={`inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-black transition ${
+              orderTypeTab === 'employee'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'border border-[var(--border-soft)] bg-[var(--surface-card)] text-[var(--text-secondary)]'
+            }`}
+          >
+            <Briefcase className="h-4 w-4" />
+            <span>طلبات الشركات (B2B) ({employeeCount})</span>
+          </button>
+        </div>
+
         <button
           type="button"
-          onClick={() => {
-            setOrderTypeTab('daily');
-            setExpandedId(null);
-          }}
-          className={`inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-black transition ${
-            orderTypeTab === 'daily'
-              ? 'bg-[var(--brand-primary)] text-white shadow-xs'
-              : 'border border-[var(--border-soft)] bg-[var(--surface-card)] text-[var(--text-secondary)]'
-          }`}
+          onClick={() => setPhoneModalOpen(true)}
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-[var(--brand-secondary)] px-4 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-[var(--brand-secondary-hover)]"
         >
-          <UserCheck className="h-4 w-4" />
-          <span>الطلبات اليومية ({dailyCount})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setOrderTypeTab('employee');
-            setExpandedId(null);
-          }}
-          className={`inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-black transition ${
-            orderTypeTab === 'employee'
-              ? 'bg-indigo-600 text-white shadow-xs'
-              : 'border border-[var(--border-soft)] bg-[var(--surface-card)] text-[var(--text-secondary)]'
-          }`}
-        >
-          <Briefcase className="h-4 w-4" />
-          <span>طلبات الشركات (B2B) ({employeeCount})</span>
+          <Plus className="h-4 w-4" />
+          <span>طلب هاتفي</span>
         </button>
       </div>
 
@@ -2463,6 +2589,13 @@ export function OrdersTab({
                       <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${badge.cls}`}>
                         {badge.label}
                       </span>
+                      {order.order_source && order.order_source !== 'web' && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-black ${ORDER_SOURCE_BADGE[order.order_source].cls}`}
+                        >
+                          {ORDER_SOURCE_BADGE[order.order_source].label}
+                        </span>
+                      )}
                       {!isB2b &&
                         order.worker_payout_status === 'paid' &&
                         order.status !== 'cancelled' && (
@@ -2525,6 +2658,21 @@ export function OrdersTab({
           })}
         </div>
       )}
+
+      <AdminPhoneOrderModal
+        isOpen={phoneModalOpen}
+        trades={trades}
+        governorates={governorates}
+        districts={districts}
+        onClose={() => setPhoneModalOpen(false)}
+        onCreated={async (receipt) => {
+          setOrderTypeTab('daily');
+          onStatusFilterChange('all');
+          onEmergencyOnlyChange(false);
+          await onRefresh();
+          setExpandedId(receipt.id);
+        }}
+      />
     </div>
   );
 }

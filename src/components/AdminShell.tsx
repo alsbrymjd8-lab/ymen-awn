@@ -24,7 +24,7 @@ import { getAdminRoleLabel, hasAdminAccess } from '../utils/adminPermissions';
 import { AdminBottomNav } from './AdminBottomNav';
 import { DemoPreviewBanner } from './DemoPreviewBanner';
 import { Logo } from './Logo';
-import { OfflineBanner } from './OfflineBanner';
+import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { ThemeToggle } from './ThemeToggle';
 
 const VALID_TABS = new Set<AdminTabKey>([
@@ -348,7 +348,7 @@ export function AdminShell({ children }: AdminShellProps) {
 
         {/* مساحة المحتوى الرئيسية (مع هامش أيمن ثابت للقائمة الجانبية على اللابتوب) */}
         <div className={`flex min-h-screen w-full min-w-0 max-w-full flex-1 flex-col overflow-x-clip ${showNavigation ? 'lg:pr-64' : ''}`}>
-          <OfflineBanner />
+          <NetworkStatusBanner />
           <DemoPreviewBanner />
 
           {/* الشريط العلوي (يظهر دائماً على الجوال وعلى شاشة الدخول، ويُخفى جزئياً على اللابتوب عند وجود القائمة الجانبية) */}

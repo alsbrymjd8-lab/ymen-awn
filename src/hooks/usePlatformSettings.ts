@@ -3,13 +3,16 @@ import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { dataAdapter } from '../services/dataService';
 import type { AppSettings } from '../types';
+import { readCatalogCache } from '../utils/catalogCache';
 
 /**
  * Loads public platform settings for maintenance mode & APK update checks,
  * staying synced on admin edits, tab focus, and native app resume.
  */
 export function usePlatformSettings(enabled = true): AppSettings | null {
-  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [settings, setSettings] = useState<AppSettings | null>(() =>
+    enabled ? readCatalogCache<AppSettings>('settings') : null
+  );
 
   useEffect(() => {
     if (!enabled) return;

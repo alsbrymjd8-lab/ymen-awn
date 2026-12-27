@@ -623,6 +623,10 @@ create table if not exists public.orders (
   terms_accepted boolean not null default false,
   privacy_accepted boolean not null default false,
   policy_accepted_at timestamptz,
+  payment_rejection_reason text,
+  payment_rejected_at timestamptz,
+  order_source text not null default 'web'
+    check (order_source in ('web', 'phone', 'whatsapp', 'admin')),
   created_at timestamptz not null default now()
 );
 
@@ -683,6 +687,9 @@ alter table public.orders add column if not exists no_refund_policy_accepted boo
 alter table public.orders add column if not exists terms_accepted boolean not null default false;
 alter table public.orders add column if not exists privacy_accepted boolean not null default false;
 alter table public.orders add column if not exists policy_accepted_at timestamptz;
+alter table public.orders add column if not exists payment_rejection_reason text;
+alter table public.orders add column if not exists payment_rejected_at timestamptz;
+alter table public.orders add column if not exists order_source text not null default 'web';
 
 create index if not exists idx_orders_status on public.orders(status);
 create index if not exists idx_orders_code on public.orders(order_code);
@@ -714,6 +721,7 @@ begin
         or pg_get_constraintdef(oid) like '%warning_deduction_amount%'
         or pg_get_constraintdef(oid) like '%transfer_fee_amount%'
         or pg_get_constraintdef(oid) like '%requested_work_schedule%'
+        or pg_get_constraintdef(oid) like '%order_source%'
       )
   loop
     execute format('alter table public.orders drop constraint %I', v_con.conname);
@@ -757,7 +765,9 @@ begin
     add constraint orders_transfer_fee_amount_check
       check (transfer_fee_amount >= 0),
     add constraint orders_requested_work_schedule_check
-      check (requested_work_schedule is null or requested_work_schedule in ('full_time', 'part_time', 'both'));
+      check (requested_work_schedule is null or requested_work_schedule in ('full_time', 'part_time', 'both')),
+    add constraint orders_order_source_check
+      check (order_source in ('web', 'phone', 'whatsapp', 'admin'));
 end $$;
 
 -- 1.7) إشعارات العمال (مع Realtime)
@@ -1897,6 +1907,11 @@ drop function if exists public.create_public_order(
 drop function if exists public.create_public_order(
   text, text, uuid, uuid, text, text, uuid, text, text, jsonb, text, boolean, text, text
 );
+drop function if exists public.create_public_order(
+  text, text, uuid, uuid, text, text, uuid, text, text, jsonb, text, boolean, text, text,
+  text, text, date, text, text, double precision, double precision, numeric, boolean, boolean,
+  text, text, text, text, int, text, text, numeric, text, boolean, uuid
+);
 
 create or replace function public.create_public_order(
   p_customer_name text,
@@ -1933,7 +1948,8 @@ create or replace function public.create_public_order(
   p_proposed_salary numeric default null,
   p_work_location_text text default null,
   p_no_refund_policy_accepted boolean default false,
-  p_assigned_worker_id uuid default null
+  p_assigned_worker_id uuid default null,
+  p_order_source text default 'web'
 )
 returns table (
   id uuid,
@@ -1956,10 +1972,16 @@ declare
   v_is_remote boolean := false;
   v_emergency_enabled boolean := true;
   v_maintenance_mode text := 'off';
+  v_order_source text := 'web';
   v_schedule text;
   v_assigned_worker uuid := null;
 begin
   v_norm_phone := public.normalize_yemen_phone(p_customer_phone);
+
+  v_order_source := case
+    when p_order_source in ('phone', 'whatsapp', 'admin') and public.is_admin() then p_order_source
+    else 'web'
+  end;
 
   if exists (
     select 1 from public.blocked_phones bp
@@ -1974,11 +1996,11 @@ begin
   into v_emergency_enabled, v_maintenance_mode
   from public.settings s where s.id = 1;
 
-  if v_maintenance_mode in ('pause_orders', 'full') then
+  if v_maintenance_mode in ('pause_orders', 'full') and v_order_source = 'web' then
     raise exception 'استقبال الطلبات الجديدة متوقف مؤقتاً في الوقت الحالي.';
   end if;
 
-  if coalesce(p_is_emergency, false) = true and v_emergency_enabled is not true then
+  if coalesce(p_is_emergency, false) = true and v_emergency_enabled is not true and v_order_source = 'web' then
     raise exception 'خدمة الطوارئ متوقفة مؤقتاً في الوقت الحالي.';
   end if;
 
@@ -2059,6 +2081,7 @@ begin
     work_location_text,
     no_refund_policy_accepted,
     assigned_worker_id,
+    order_source,
     status
   ) values (
     public.generate_order_code(),
@@ -2099,6 +2122,7 @@ begin
     nullif(btrim(coalesce(p_work_location_text, '')), ''),
     coalesce(p_no_refund_policy_accepted, false),
     v_assigned_worker,
+    v_order_source,
     'new'
   )
   returning * into v_row;
@@ -2110,12 +2134,12 @@ $$;
 revoke all on function public.create_public_order(
   text, text, uuid, uuid, text, text, uuid, text, text, jsonb, text, boolean, text, text,
   text, text, date, text, text, double precision, double precision, numeric, boolean, boolean,
-  text, text, text, text, int, text, text, numeric, text, boolean, uuid
+  text, text, text, text, int, text, text, numeric, text, boolean, uuid, text
 ) from public;
 grant execute on function public.create_public_order(
   text, text, uuid, uuid, text, text, uuid, text, text, jsonb, text, boolean, text, text,
   text, text, date, text, text, double precision, double precision, numeric, boolean, boolean,
-  text, text, text, text, int, text, text, numeric, text, boolean, uuid
+  text, text, text, text, int, text, text, numeric, text, boolean, uuid, text
 ) to anon, authenticated;
 
 -- 6.1) استعلام العميل عن طلبه (بلا tracking_token في النتيجة وبلا تجاوز للتوكن، وبلا هاتف عامل أو عنوان دقيق أو عمولة)
@@ -2159,6 +2183,8 @@ begin
     'proposed_worker_schedule', o.proposed_worker_schedule,
     'disclaimer_accepted', o.disclaimer_accepted,
     'payment_verified', o.payment_verified,
+    'payment_rejection_reason', o.payment_rejection_reason,
+    'payment_rejected_at', o.payment_rejected_at,
     'loyalty_discount_applied', o.loyalty_discount_applied,
     'loyalty_discount_amount', o.loyalty_discount_amount,
     'worker_first_name', case
@@ -2311,8 +2337,11 @@ begin
   set
     disclaimer_accepted = true,
     payment_receipt_path = v_receipt_clean,
+    payment_verified = false,
+    payment_rejection_reason = null,
+    payment_rejected_at = null,
     status = 'payment_submitted',
-    payment_submitted_at = coalesce(o.payment_submitted_at, now())
+    payment_submitted_at = now()
   where upper(o.order_code) = upper(btrim(p_order_code))
     and o.tracking_token = p_tracking_token
     and public.normalize_yemen_phone(o.customer_phone) = public.normalize_yemen_phone(p_phone)

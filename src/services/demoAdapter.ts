@@ -1068,16 +1068,24 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
       );
     }
 
+    const orderSource =
+      input.order_source === 'phone' ||
+      input.order_source === 'whatsapp' ||
+      input.order_source === 'admin'
+        ? input.order_source
+        : 'web';
+
     if (
-      state.settings.maintenance_mode === 'pause_orders' ||
-      state.settings.maintenance_mode === 'full'
+      orderSource === 'web' &&
+      (state.settings.maintenance_mode === 'pause_orders' ||
+        state.settings.maintenance_mode === 'full')
     ) {
       throw new Error(
         state.settings.maintenance_message?.trim() || DEFAULT_PAUSE_ORDERS_MESSAGE
       );
     }
 
-    if (input.is_emergency && state.settings.emergency_enabled === false) {
+    if (orderSource === 'web' && input.is_emergency && state.settings.emergency_enabled === false) {
       throw new Error('خدمة الطوارئ متوقفة مؤقتاً في الوقت الحالي.');
     }
 
@@ -1138,6 +1146,12 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
           ? input.preferred_worker_gender
           : 'any',
       is_emergency: orderType === 'employee' ? false : Boolean(input.is_emergency),
+      order_source:
+        input.order_source === 'phone' ||
+        input.order_source === 'whatsapp' ||
+        input.order_source === 'admin'
+          ? input.order_source
+          : 'web',
       order_photo_path: photoPath,
       status: 'new',
       assigned_worker_id: assignedEmployeeId,
@@ -1269,6 +1283,8 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
       proposed_worker_schedule: order.proposed_worker_schedule ?? null,
       disclaimer_accepted: order.disclaimer_accepted,
       payment_verified: order.payment_verified,
+      payment_rejection_reason: order.payment_rejection_reason ?? null,
+      payment_rejected_at: order.payment_rejected_at ?? null,
       loyalty_discount_applied: Boolean(order.loyalty_discount_applied),
       loyalty_discount_amount: order.loyalty_discount_amount ?? 0,
       worker_first_name:
@@ -1372,8 +1388,11 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
     );
     order.disclaimer_accepted = true;
     order.payment_receipt_path = receiptPath;
+    order.payment_verified = false;
+    order.payment_rejection_reason = null;
+    order.payment_rejected_at = null;
     order.status = 'payment_submitted';
-    order.payment_submitted_at = order.payment_submitted_at ?? new Date().toISOString();
+    order.payment_submitted_at = new Date().toISOString();
     await saveState(state);
     return true;
   },

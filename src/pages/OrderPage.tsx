@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { TradeAccordionPicker } from '../components/TradeAccordionPicker';
 import { useAppFeedback } from '../components/ui/AppFeedback';
+import { readFormDraft, useFormDraft } from '../hooks/useFormDraft';
 import { dataAdapter } from '../services/dataService';
 import type {
   District,
@@ -42,8 +43,43 @@ import {
   UNIFIED_SUPPORT_PHONE,
 } from '../utils/constants';
 import { saveCustomerOrderRef } from '../utils/customerOrdersStorage';
+import { readCatalogCache } from '../utils/catalogCache';
 import { compressImageToBase64 } from '../utils/image';
+import { toArabicNetworkErrorMessage } from '../utils/networkError';
 import { buildWhatsAppUrl } from '../utils/phone';
+
+const ORDER_DRAFT_KEY = 'order_page';
+
+interface OrderPageDraft {
+  orderType: OrderType;
+  selectedTradeId: string;
+  customTradeText: string;
+  preferredWorkerGender: PreferredWorkerGender;
+  isEmergency: boolean;
+  details: string;
+  budgetEstimate: string;
+  governorateId: string;
+  districtId: string;
+  useManualArea: boolean;
+  customAreaText: string;
+  addressNotes: string;
+  preferredTimeMode: PreferredTimeMode;
+  preferredTime: string;
+  preferredDate: string;
+  preferredTimeManual: string;
+  preferredTimeNote: string;
+  companyName: string;
+  companyContactPerson: string;
+  requestedJobTitle: string;
+  requestedSpecialization: string;
+  requestedExpYears: string;
+  requestedEducation: string;
+  requestedWorkSchedule: WorkScheduleType;
+  proposedSalary: string;
+  workLocationText: string;
+  customerName: string;
+  customerPhone: string;
+}
 
 const CUSTOM_TRADE_VALUE = '__custom__';
 
@@ -84,11 +120,26 @@ export function OrderPage() {
     searchParams.get('custom') === 'true' || searchParams.get('custom') === '1';
   const initialCustomLabel = searchParams.get('label') ?? '';
 
-  // Catalogs & Settings
-  const [categories, setCategories] = useState<TradeCategory[]>([]);
-  const [trades, setTrades] = useState<Trade[]>([]);
-  const [governorates, setGovernorates] = useState<Governorate[]>([]);
-  const [districts, setDistricts] = useState<District[]>([]);
+  const [initialDraft] = useState<Partial<OrderPageDraft> | null>(() =>
+    readFormDraft<OrderPageDraft>(ORDER_DRAFT_KEY)
+  );
+  const hasUrlOrderOverrides = Boolean(
+    initialTradeParam || initialCustom || searchParams.get('type') || searchParams.get('emergency')
+  );
+
+  // Catalogs & Settings (مع قراءة الكاش المحلي فوراً لتسريع الفتح على الشبكة الضعيفة)
+  const [categories, setCategories] = useState<TradeCategory[]>(
+    () => readCatalogCache<TradeCategory[]>('trade_categories') ?? []
+  );
+  const [trades, setTrades] = useState<Trade[]>(
+    () => readCatalogCache<Trade[]>('trades') ?? []
+  );
+  const [governorates, setGovernorates] = useState<Governorate[]>(
+    () => readCatalogCache<Governorate[]>('governorates') ?? []
+  );
+  const [districts, setDistricts] = useState<District[]>(
+    () => readCatalogCache<District[]>('districts') ?? []
+  );
   const [supportPhone, setSupportPhone] = useState(UNIFIED_SUPPORT_PHONE);
   const [emergencyNote, setEmergencyNote] = useState('');
   const [emergencyEnabled, setEmergencyEnabled] = useState(true);
@@ -96,64 +147,181 @@ export function OrderPage() {
     DEFAULT_MAINTENANCE_MODE
   );
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
-  const [loadingCatalogs, setLoadingCatalogs] = useState(true);
+  const [loadingCatalogs, setLoadingCatalogs] = useState(() => {
+    const cachedCats = readCatalogCache<TradeCategory[]>('trade_categories');
+    const cachedTrades = readCatalogCache<Trade[]>('trades');
+    const cachedGovs = readCatalogCache<Governorate[]>('governorates');
+    const cachedDists = readCatalogCache<District[]>('districts');
+    return !(
+      cachedCats?.length &&
+      cachedTrades?.length &&
+      cachedGovs?.length &&
+      cachedDists?.length
+    );
+  });
+  const [catalogLoadFailed, setCatalogLoadFailed] = useState(false);
+  const [catalogRetryKey, setCatalogRetryKey] = useState(0);
 
   // Order type (daily vs B2B employee)
-  const [orderType, setOrderType] = useState<OrderType>(initialOrderType);
+  const [orderType, setOrderType] = useState<OrderType>(() =>
+    !hasUrlOrderOverrides && initialDraft?.orderType ? initialDraft.orderType : initialOrderType
+  );
 
   // Daily form state
-  const [selectedTradeId, setSelectedTradeId] = useState<string>(
-    initialCustom ? CUSTOM_TRADE_VALUE : initialTradeParam
+  const [selectedTradeId, setSelectedTradeId] = useState<string>(() =>
+    initialCustom
+      ? CUSTOM_TRADE_VALUE
+      : initialTradeParam || (!hasUrlOrderOverrides && initialDraft?.selectedTradeId ? initialDraft.selectedTradeId : '')
   );
-  const [customTradeText, setCustomTradeText] = useState(initialCustom ? initialCustomLabel : '');
+  const [customTradeText, setCustomTradeText] = useState(() =>
+    initialCustom ? initialCustomLabel : initialDraft?.customTradeText ?? ''
+  );
   const [preferredWorkerGender, setPreferredWorkerGender] =
-    useState<PreferredWorkerGender>('any');
-  const [isEmergency, setIsEmergency] = useState(initialEmergency);
-  const [details, setDetails] = useState('');
+    useState<PreferredWorkerGender>(() => initialDraft?.preferredWorkerGender ?? 'any');
+  const [isEmergency, setIsEmergency] = useState(() =>
+    !hasUrlOrderOverrides && typeof initialDraft?.isEmergency === 'boolean'
+      ? initialDraft.isEmergency
+      : initialEmergency
+  );
+  const [details, setDetails] = useState(() => initialDraft?.details ?? '');
   const [extraAnswers, setExtraAnswers] = useState<Record<string, string>>({});
-  const [budgetEstimate, setBudgetEstimate] = useState('');
+  const [budgetEstimate, setBudgetEstimate] = useState(
+    () => initialDraft?.budgetEstimate ?? ''
+  );
 
-  // Photo
+  // Photo (لا يُحفظ في localStorage مطلقاً)
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [compressingPhoto, setCompressingPhoto] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Location & time
-  const [governorateId, setGovernorateId] = useState('');
-  const [districtId, setDistrictId] = useState('');
-  const [useManualArea, setUseManualArea] = useState(false);
-  const [customAreaText, setCustomAreaText] = useState('');
-  const [addressNotes, setAddressNotes] = useState('');
+  const [governorateId, setGovernorateId] = useState(
+    () => initialDraft?.governorateId ?? ''
+  );
+  const [districtId, setDistrictId] = useState(() => initialDraft?.districtId ?? '');
+  const [useManualArea, setUseManualArea] = useState(
+    () => Boolean(initialDraft?.useManualArea)
+  );
+  const [customAreaText, setCustomAreaText] = useState(
+    () => initialDraft?.customAreaText ?? ''
+  );
+  const [addressNotes, setAddressNotes] = useState(() => initialDraft?.addressNotes ?? '');
   const [customerLat, setCustomerLat] = useState<number | null>(null);
   const [customerLng, setCustomerLng] = useState<number | null>(null);
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsStatusMsg, setGpsStatusMsg] = useState('');
 
-  const [preferredTimeMode, setPreferredTimeMode] = useState<PreferredTimeMode>('preset');
-  const [preferredTime, setPreferredTime] = useState(
-    initialEmergency ? 'فوري (خلال 1–2 ساعة)' : 'اليوم'
+  const [preferredTimeMode, setPreferredTimeMode] = useState<PreferredTimeMode>(
+    () => initialDraft?.preferredTimeMode ?? 'preset'
   );
-  const [preferredDate, setPreferredDate] = useState('');
-  const [preferredTimeManual, setPreferredTimeManual] = useState('');
-  const [preferredTimeNote, setPreferredTimeNote] = useState('');
+  const [preferredTime, setPreferredTime] = useState(() =>
+    initialEmergency
+      ? 'فوري (خلال 1–2 ساعة)'
+      : initialDraft?.preferredTime ?? 'اليوم'
+  );
+  const [preferredDate, setPreferredDate] = useState(() => initialDraft?.preferredDate ?? '');
+  const [preferredTimeManual, setPreferredTimeManual] = useState(
+    () => initialDraft?.preferredTimeManual ?? ''
+  );
+  const [preferredTimeNote, setPreferredTimeNote] = useState(
+    () => initialDraft?.preferredTimeNote ?? ''
+  );
 
   // B2B Company fields
-  const [companyName, setCompanyName] = useState('');
-  const [companyContactPerson, setCompanyContactPerson] = useState('');
-  const [requestedJobTitle, setRequestedJobTitle] = useState('');
-  const [requestedSpecialization, setRequestedSpecialization] = useState('');
-  const [requestedExpYears, setRequestedExpYears] = useState('');
-  const [requestedEducation, setRequestedEducation] = useState('');
+  const [companyName, setCompanyName] = useState(() => initialDraft?.companyName ?? '');
+  const [companyContactPerson, setCompanyContactPerson] = useState(
+    () => initialDraft?.companyContactPerson ?? ''
+  );
+  const [requestedJobTitle, setRequestedJobTitle] = useState(
+    () => initialDraft?.requestedJobTitle ?? ''
+  );
+  const [requestedSpecialization, setRequestedSpecialization] = useState(
+    () => initialDraft?.requestedSpecialization ?? ''
+  );
+  const [requestedExpYears, setRequestedExpYears] = useState(
+    () => initialDraft?.requestedExpYears ?? ''
+  );
+  const [requestedEducation, setRequestedEducation] = useState(
+    () => initialDraft?.requestedEducation ?? ''
+  );
   const [requestedWorkSchedule, setRequestedWorkSchedule] =
-    useState<WorkScheduleType>('full_time');
-  const [proposedSalary, setProposedSalary] = useState('');
-  const [workLocationText, setWorkLocationText] = useState('');
+    useState<WorkScheduleType>(() => initialDraft?.requestedWorkSchedule ?? 'full_time');
+  const [proposedSalary, setProposedSalary] = useState(
+    () => initialDraft?.proposedSalary ?? ''
+  );
+  const [workLocationText, setWorkLocationText] = useState(
+    () => initialDraft?.workLocationText ?? ''
+  );
   const [noRefundAccepted, setNoRefundAccepted] = useState(false);
 
   // Contact & legal consent
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerName, setCustomerName] = useState(() => initialDraft?.customerName ?? '');
+  const [customerPhone, setCustomerPhone] = useState(() => initialDraft?.customerPhone ?? '');
   const [policiesAccepted, setPoliciesAccepted] = useState(false);
+
+  const orderDraftSnapshot = useMemo<Record<string, unknown>>(
+    () => ({
+      orderType,
+      selectedTradeId,
+      customTradeText,
+      preferredWorkerGender,
+      isEmergency,
+      details,
+      budgetEstimate,
+      governorateId,
+      districtId,
+      useManualArea,
+      customAreaText,
+      addressNotes,
+      preferredTimeMode,
+      preferredTime,
+      preferredDate,
+      preferredTimeManual,
+      preferredTimeNote,
+      companyName,
+      companyContactPerson,
+      requestedJobTitle,
+      requestedSpecialization,
+      requestedExpYears,
+      requestedEducation,
+      requestedWorkSchedule,
+      proposedSalary,
+      workLocationText,
+      customerName,
+      customerPhone,
+    }),
+    [
+      orderType,
+      selectedTradeId,
+      customTradeText,
+      preferredWorkerGender,
+      isEmergency,
+      details,
+      budgetEstimate,
+      governorateId,
+      districtId,
+      useManualArea,
+      customAreaText,
+      addressNotes,
+      preferredTimeMode,
+      preferredTime,
+      preferredDate,
+      preferredTimeManual,
+      preferredTimeNote,
+      companyName,
+      companyContactPerson,
+      requestedJobTitle,
+      requestedSpecialization,
+      requestedExpYears,
+      requestedEducation,
+      requestedWorkSchedule,
+      proposedSalary,
+      workLocationText,
+      customerName,
+      customerPhone,
+    ]
+  );
+  const { hasDraft, clearDraft } = useFormDraft(ORDER_DRAFT_KEY, orderDraftSnapshot);
 
   // Status
   const { showAlert, showToast } = useAppFeedback();
@@ -198,8 +366,9 @@ export function OrderPage() {
         const defaultGov =
           govs.find((g) => g.name.includes('أمانة العاصمة')) ?? govs[0];
         if (defaultGov) {
-          setGovernorateId(defaultGov.id);
+          setGovernorateId((prev) => prev || defaultGov.id);
         }
+        setCatalogLoadFailed(false);
 
         if (initialTradeParam && !initialCustom) {
           const exists = tradeList.some((t) => t.id === initialTradeParam);
@@ -208,8 +377,35 @@ export function OrderPage() {
           }
         }
       })
-      .catch(() => {
-        if (active) setErrorMsg('تعذّر تحميل قائمة الخدمات والمناطق، يرجى إعادة المحاولة.');
+      .catch((err) => {
+        if (!active) return;
+        const cachedCats = readCatalogCache<TradeCategory[]>('trade_categories');
+        const cachedTrades = readCatalogCache<Trade[]>('trades');
+        const cachedGovs = readCatalogCache<Governorate[]>('governorates');
+        const cachedDists = readCatalogCache<District[]>('districts');
+        if (
+          cachedCats?.length &&
+          cachedTrades?.length &&
+          cachedGovs?.length &&
+          cachedDists?.length
+        ) {
+          setCategories(cachedCats);
+          setTrades(cachedTrades);
+          setGovernorates(cachedGovs);
+          setDistricts(cachedDists);
+          const defaultGov =
+            cachedGovs.find((g) => g.name.includes('أمانة العاصمة')) ?? cachedGovs[0];
+          if (defaultGov) setGovernorateId((prev) => prev || defaultGov.id);
+          setCatalogLoadFailed(false);
+        } else {
+          setCatalogLoadFailed(true);
+          setErrorMsg(
+            toArabicNetworkErrorMessage(
+              err,
+              'تعذّر تحميل قائمة الخدمات والمناطق، يرجى التحقق من الشبكة وإعادة المحاولة.'
+            )
+          );
+        }
       })
       .finally(() => {
         if (active) setLoadingCatalogs(false);
@@ -240,7 +436,40 @@ export function OrderPage() {
       active = false;
       window.removeEventListener('awn-settings-updated', handleSettingsUpdated);
     };
-  }, [initialTradeParam, initialCustom, setErrorMsg]);
+  }, [initialTradeParam, initialCustom, setErrorMsg, catalogRetryKey]);
+
+  const resetOrderDraft = () => {
+    clearDraft();
+    setSelectedTradeId(initialCustom ? CUSTOM_TRADE_VALUE : initialTradeParam);
+    setCustomTradeText(initialCustom ? initialCustomLabel : '');
+    setPreferredWorkerGender('any');
+    setIsEmergency(initialEmergency);
+    setDetails('');
+    setExtraAnswers({});
+    setBudgetEstimate('');
+    setDistrictId('');
+    setUseManualArea(false);
+    setCustomAreaText('');
+    setAddressNotes('');
+    setPreferredTimeMode('preset');
+    setPreferredTime(initialEmergency ? 'فوري (خلال 1–2 ساعة)' : 'اليوم');
+    setPreferredDate('');
+    setPreferredTimeManual('');
+    setPreferredTimeNote('');
+    setCompanyName('');
+    setCompanyContactPerson('');
+    setRequestedJobTitle('');
+    setRequestedSpecialization('');
+    setRequestedExpYears('');
+    setRequestedEducation('');
+    setRequestedWorkSchedule('full_time');
+    setProposedSalary('');
+    setWorkLocationText('');
+    setCustomerName('');
+    setCustomerPhone('');
+    setErrorMsg('');
+    showToast('تم مسح المسودة المحفوظة.');
+  };
 
   const ordersPaused =
     maintenanceMode === 'pause_orders' || maintenanceMode === 'full';
@@ -322,6 +551,7 @@ export function OrderPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg('');
 
     if (ordersPaused) {
@@ -403,6 +633,7 @@ export function OrderPage() {
           privacy_accepted: true,
         });
 
+        clearDraft();
         saveCustomerOrderRef({
           order_code: receipt.order_code,
           tracking_token: receipt.tracking_token,
@@ -425,7 +656,9 @@ export function OrderPage() {
             'عذراً، هذا الرقم مقيّد حالياً من إرسال طلبات جديدة عبر منصة «عون». للاستفسار تواصل معنا على الرقم الموحّد 774347612.'
           );
         } else {
-          setErrorMsg(raw || 'حدث خطأ أثناء إرسال طلب التوظيف.');
+          setErrorMsg(
+            toArabicNetworkErrorMessage(err, 'حدث خطأ أثناء إرسال طلب التوظيف.')
+          );
         }
       } finally {
         setSubmitting(false);
@@ -518,6 +751,7 @@ export function OrderPage() {
         privacy_accepted: true,
       });
 
+      clearDraft();
       saveCustomerOrderRef({
         order_code: receipt.order_code,
         tracking_token: receipt.tracking_token,
@@ -541,7 +775,10 @@ export function OrderPage() {
         );
       } else {
         setErrorMsg(
-          raw || 'حدث خطأ أثناء إرسال الطلب، يرجى المحاولة مرة أخرى.'
+          toArabicNetworkErrorMessage(
+            err,
+            'حدث خطأ أثناء إرسال الطلب، يرجى المحاولة مرة أخرى.'
+          )
         );
       }
     } finally {
@@ -633,13 +870,42 @@ export function OrderPage() {
         </button>
       </div>
 
+      {hasDraft && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-500/30 bg-sky-500/8 px-3.5 py-2 text-[11px] font-bold text-sky-900 dark:text-sky-100">
+          <span>تم حفظ مسودة بيانات الطلب تلقائياً (دون الصور).</span>
+          <button
+            type="button"
+            onClick={resetOrderDraft}
+            className="inline-flex items-center gap-1 rounded-xl border border-sky-500/40 bg-[var(--surface-card)] px-2.5 py-1 text-[11px] font-black text-sky-700 transition hover:bg-sky-500/15 dark:text-sky-300"
+          >
+            <Trash2 className="h-3 w-3" />
+            <span>مسح المسودة</span>
+          </button>
+        </div>
+      )}
+
       {errorMsg && (
         <div
           role="alert"
-          className="mb-4 flex items-start gap-2 rounded-2xl border border-[var(--brand-emergency)]/35 bg-[var(--brand-emergency-soft)] px-4 py-3 text-xs font-bold leading-5 text-[var(--brand-emergency)] sm:text-sm"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--brand-emergency)]/35 bg-[var(--brand-emergency-soft)] px-4 py-3 text-xs font-bold leading-5 text-[var(--brand-emergency)] sm:text-sm"
         >
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{errorMsg}</span>
+          <span className="flex min-w-0 flex-1 items-start gap-2">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </span>
+          {catalogLoadFailed && (
+            <button
+              type="button"
+              onClick={() => {
+                setLoadingCatalogs(true);
+                setErrorMsg('');
+                setCatalogRetryKey((k) => k + 1);
+              }}
+              className="shrink-0 rounded-xl bg-[var(--brand-emergency)] px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-[var(--brand-emergency-hover)]"
+            >
+              إعادة المحاولة
+            </button>
+          )}
         </div>
       )}
 
@@ -1497,7 +1763,7 @@ export function OrderPage() {
             {submitting ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin" />
-                <span>جاري إرسال الطلب...</span>
+                <span>جارٍ الإرسال...</span>
               </>
             ) : (
               <>

@@ -4,11 +4,20 @@ import { PlusCircle } from 'lucide-react';
 import { TradeAccordionPicker } from '../components/TradeAccordionPicker';
 import { dataAdapter } from '../services/dataService';
 import type { Trade, TradeCategory } from '../types';
+import { readCatalogCache } from '../utils/catalogCache';
 
 export function ServicesPage() {
-  const [categories, setCategories] = useState<TradeCategory[]>([]);
-  const [trades, setTrades] = useState<Trade[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [categories, setCategories] = useState<TradeCategory[]>(
+    () => readCatalogCache<TradeCategory[]>('trade_categories') ?? []
+  );
+  const [trades, setTrades] = useState<Trade[]>(
+    () => readCatalogCache<Trade[]>('trades') ?? []
+  );
+  const [loading, setLoading] = useState(() => {
+    const c = readCatalogCache<TradeCategory[]>('trade_categories');
+    const t = readCatalogCache<Trade[]>('trades');
+    return !(c && c.length > 0 && t && t.length > 0);
+  });
   const [loadError, setLoadError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
 

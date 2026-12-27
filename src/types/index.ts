@@ -18,6 +18,7 @@ export interface CvStatement {
   languages: string[];
 }
 export type OrderType = 'daily' | 'employee';
+export type OrderSource = 'web' | 'phone' | 'whatsapp' | 'admin';
 export type PreferredTimeMode = 'preset' | 'manual';
 export type MessageSenderRole = 'customer' | 'worker' | 'admin';
 export type AccountDeletionRequesterType = 'worker' | 'web_visitor';
@@ -410,6 +411,9 @@ export interface OrderRecord {
   disclaimer_accepted: boolean;
   payment_receipt_path: string | null;
   payment_verified: boolean;
+  payment_rejection_reason?: string | null;
+  payment_rejected_at?: string | null;
+  order_source?: OrderSource;
   awaiting_worker_quote_at?: string | null;
   worker_quoted_at?: string | null;
   quoted_at?: string | null;
@@ -516,6 +520,7 @@ export interface CreateOrderV2Input {
   work_location_text?: string | null;
   no_refund_policy_accepted?: boolean;
   assigned_worker_id?: string | null;
+  order_source?: OrderSource;
 }
 
 export interface CreatedOrderReceipt {
@@ -577,6 +582,8 @@ export interface CustomerOrderTrackingView {
   proposed_worker_schedule?: string | null;
   disclaimer_accepted: boolean;
   payment_verified: boolean;
+  payment_rejection_reason?: string | null;
+  payment_rejected_at?: string | null;
   loyalty_discount_applied?: boolean;
   loyalty_discount_amount?: number;
   worker_first_name: string | null;
@@ -753,6 +760,8 @@ export interface AdminOrderUpdateInput {
   final_price?: number | null;
   scheduled_at_note?: string | null;
   payment_verified?: boolean;
+  payment_rejection_reason?: string | null;
+  payment_rejected_at?: string | null;
   worker_marked_done_at?: string | null;
   cancellation_fee?: number | null;
   refund_amount?: number | null;

@@ -6,7 +6,7 @@ import type { AuthSession } from '../types';
 import { AgentBottomNav, type AgentTabKey } from './AgentBottomNav';
 import { DemoPreviewBanner } from './DemoPreviewBanner';
 import { Logo } from './Logo';
-import { OfflineBanner } from './OfflineBanner';
+import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { ThemeToggle } from './ThemeToggle';
 
 const VALID_TABS = new Set<AgentTabKey>(['stats', 'register', 'list', 'account']);
@@ -180,7 +180,7 @@ export function AgentShell({ children }: AgentShellProps) {
       }}
     >
       <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--surface-bg)] text-[var(--text-primary)]">
-        <OfflineBanner />
+        <NetworkStatusBanner />
         <DemoPreviewBanner />
 
         {/* شريط علوي مستقل ومعزول لبوابة المناديب */}

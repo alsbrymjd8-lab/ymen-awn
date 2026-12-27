@@ -78,6 +78,8 @@ import {
   MAX_UPLOAD_FILE_BYTES,
   MAX_WORKER_BIO_LENGTH,
 } from '../utils/constants';
+import { readCatalogCache, writeCatalogCache } from '../utils/catalogCache';
+import { toArabicNetworkErrorMessage } from '../utils/networkError';
 
 const INACTIVE_ACCOUNT_MSG = 'هذا الحساب موقوف حالياً، يرجى التواصل مع إدارة عون.';
 const PROFILE_SELECT_COLS =
@@ -237,6 +239,18 @@ function normalizeOrderRow(row: Record<string, unknown>): OrderRecord {
     agreed_salary: toNumOrNull(raw.agreed_salary),
     cv_unlocked_after_payment: Boolean(raw.cv_unlocked_after_payment),
     no_refund_policy_accepted: Boolean(raw.no_refund_policy_accepted),
+    payment_rejection_reason:
+      typeof raw.payment_rejection_reason === 'string'
+        ? raw.payment_rejection_reason
+        : null,
+    payment_rejected_at:
+      typeof raw.payment_rejected_at === 'string' ? raw.payment_rejected_at : null,
+    order_source:
+      raw.order_source === 'phone' ||
+      raw.order_source === 'whatsapp' ||
+      raw.order_source === 'admin'
+        ? raw.order_source
+        : 'web',
   };
 }
 
@@ -312,13 +326,24 @@ async function uploadToPrivateBucket(
   }
 
   const path = `${folder}/${randomPathSegment()}.${ext}`;
-  const { error } = await client.storage.from(bucket).upload(path, blob, {
-    upsert: false,
-    contentType: mimeType,
-  });
+  try {
+    const { error } = await client.storage.from(bucket).upload(path, blob, {
+      upsert: false,
+      contentType: mimeType,
+    });
 
-  if (error) {
-    throw new Error(`فشل رفع الملف (${error.message})`);
+    if (error) {
+      throw new Error(
+        toArabicNetworkErrorMessage(error, `فشل رفع الملف (${error.message})`)
+      );
+    }
+  } catch (err) {
+    throw new Error(
+      toArabicNetworkErrorMessage(
+        err,
+        'تعذّر رفع الملف حالياً. يرجى التحقق من الشبكة والمحاولة مجدداً.'
+      )
+    );
   }
 
   return path;
@@ -473,89 +498,141 @@ export const supabaseAdapter: DataAdapter = {
 
   // ---------------- Catalogs & Settings ----------------
   async getGovernorates(includeInactive = false): Promise<Governorate[]> {
-    const client = requireSupabase();
-    let query = client
-      .from('governorates')
-      .select('id, name, is_active, sort_order')
-      .order('sort_order', { ascending: true });
-    if (!includeInactive) query = query.eq('is_active', true);
+    const usePublicCache = !includeInactive;
+    try {
+      const client = requireSupabase();
+      let query = client
+        .from('governorates')
+        .select('id, name, is_active, sort_order')
+        .order('sort_order', { ascending: true });
+      if (!includeInactive) query = query.eq('is_active', true);
 
-    const { data, error } = await query;
-    if (error) throw new Error(error.message);
-    return (data ?? []) as Governorate[];
+      const { data, error } = await query;
+      if (error) throw new Error(error.message);
+      const list = (data ?? []) as Governorate[];
+      if (usePublicCache) writeCatalogCache('governorates', list);
+      return list;
+    } catch (err) {
+      if (usePublicCache) {
+        const cached = readCatalogCache<Governorate[]>('governorates');
+        if (cached && cached.length > 0) return cached;
+      }
+      throw err;
+    }
   },
 
   async getDistricts(
     governorateId?: string,
     includeInactive = false
   ): Promise<District[]> {
-    const client = requireSupabase();
-    let query = client
-      .from('districts')
-      .select('id, governorate_id, name, is_active, sort_order')
-      .order('sort_order', { ascending: true });
-    if (governorateId) query = query.eq('governorate_id', governorateId);
-    if (!includeInactive) query = query.eq('is_active', true);
+    const usePublicCache = !includeInactive && !governorateId;
+    try {
+      const client = requireSupabase();
+      let query = client
+        .from('districts')
+        .select('id, governorate_id, name, is_active, sort_order')
+        .order('sort_order', { ascending: true });
+      if (governorateId) query = query.eq('governorate_id', governorateId);
+      if (!includeInactive) query = query.eq('is_active', true);
 
-    const { data, error } = await query;
-    if (error) throw new Error(error.message);
-    return (data ?? []) as District[];
+      const { data, error } = await query;
+      if (error) throw new Error(error.message);
+      const list = (data ?? []) as District[];
+      if (usePublicCache) writeCatalogCache('districts', list);
+      return list;
+    } catch (err) {
+      if (usePublicCache) {
+        const cached = readCatalogCache<District[]>('districts');
+        if (cached && cached.length > 0) return cached;
+      }
+      throw err;
+    }
   },
 
   async getTradeCategories(includeInactive = false): Promise<TradeCategory[]> {
-    const client = requireSupabase();
-    let query = client
-      .from('trade_categories')
-      .select('id, name, icon_name, is_remote_allowed, is_active, sort_order')
-      .order('sort_order', { ascending: true });
-    if (!includeInactive) query = query.eq('is_active', true);
+    const usePublicCache = !includeInactive;
+    try {
+      const client = requireSupabase();
+      let query = client
+        .from('trade_categories')
+        .select('id, name, icon_name, is_remote_allowed, is_active, sort_order')
+        .order('sort_order', { ascending: true });
+      if (!includeInactive) query = query.eq('is_active', true);
 
-    const { data, error } = await query;
-    if (error) throw new Error(error.message);
-    return (data ?? []).map((row) => ({
-      id: row.id,
-      name: row.name,
-      icon_name: row.icon_name || 'briefcase',
-      is_remote_allowed: Boolean(row.is_remote_allowed),
-      is_active: row.is_active !== false,
-      sort_order: row.sort_order ?? 0,
-    })) as TradeCategory[];
+      const { data, error } = await query;
+      if (error) throw new Error(error.message);
+      const list = (data ?? []).map((row) => ({
+        id: row.id,
+        name: row.name,
+        icon_name: row.icon_name || 'briefcase',
+        is_remote_allowed: Boolean(row.is_remote_allowed),
+        is_active: row.is_active !== false,
+        sort_order: row.sort_order ?? 0,
+      })) as TradeCategory[];
+      if (usePublicCache) writeCatalogCache('trade_categories', list);
+      return list;
+    } catch (err) {
+      if (usePublicCache) {
+        const cached = readCatalogCache<TradeCategory[]>('trade_categories');
+        if (cached && cached.length > 0) return cached;
+      }
+      throw err;
+    }
   },
 
   async getTrades(categoryId?: string, includeInactive = false): Promise<Trade[]> {
-    const client = requireSupabase();
-    let query = client
-      .from('trades')
-      .select(
-        'id, category_id, name, search_keywords, is_remote_allowed, is_featured, is_active, sort_order'
-      )
-      .order('sort_order', { ascending: true });
-    if (categoryId) query = query.eq('category_id', categoryId);
-    if (!includeInactive) query = query.eq('is_active', true);
+    const usePublicCache = !includeInactive && !categoryId;
+    try {
+      const client = requireSupabase();
+      let query = client
+        .from('trades')
+        .select(
+          'id, category_id, name, search_keywords, is_remote_allowed, is_featured, is_active, sort_order'
+        )
+        .order('sort_order', { ascending: true });
+      if (categoryId) query = query.eq('category_id', categoryId);
+      if (!includeInactive) query = query.eq('is_active', true);
 
-    const { data, error } = await query;
-    if (error) throw new Error(error.message);
-    return (data ?? []).map((row) => ({
-      id: row.id,
-      category_id: row.category_id,
-      name: row.name,
-      search_keywords: Array.isArray(row.search_keywords) ? row.search_keywords : [],
-      is_remote_allowed: Boolean(row.is_remote_allowed),
-      is_featured: Boolean(row.is_featured),
-      is_active: row.is_active !== false,
-      sort_order: row.sort_order ?? 0,
-    })) as Trade[];
+      const { data, error } = await query;
+      if (error) throw new Error(error.message);
+      const list = (data ?? []).map((row) => ({
+        id: row.id,
+        category_id: row.category_id,
+        name: row.name,
+        search_keywords: Array.isArray(row.search_keywords) ? row.search_keywords : [],
+        is_remote_allowed: Boolean(row.is_remote_allowed),
+        is_featured: Boolean(row.is_featured),
+        is_active: row.is_active !== false,
+        sort_order: row.sort_order ?? 0,
+      })) as Trade[];
+      if (usePublicCache) writeCatalogCache('trades', list);
+      return list;
+    } catch (err) {
+      if (usePublicCache) {
+        const cached = readCatalogCache<Trade[]>('trades');
+        if (cached && cached.length > 0) return cached;
+      }
+      throw err;
+    }
   },
 
   async getSettings(): Promise<AppSettings> {
-    const client = requireSupabase();
-    const { data, error } = await client
-      .from('settings')
-      .select('*')
-      .eq('id', 1)
-      .single();
-    if (error) throw new Error(error.message);
-    return normalizeSettingsRow(data as Record<string, unknown>);
+    try {
+      const client = requireSupabase();
+      const { data, error } = await client
+        .from('settings')
+        .select('*')
+        .eq('id', 1)
+        .single();
+      if (error) throw new Error(error.message);
+      const normalized = normalizeSettingsRow(data as Record<string, unknown>);
+      writeCatalogCache('settings', normalized);
+      return normalized;
+    } catch (err) {
+      const cached = readCatalogCache<AppSettings>('settings');
+      if (cached) return normalizeSettingsRow(cached as unknown as Record<string, unknown>);
+      throw err;
+    }
   },
 
   async updateSettings(patch: UpdateAppSettingsInput): Promise<AppSettings> {
@@ -568,6 +645,7 @@ export const supabaseAdapter: DataAdapter = {
       .single();
     if (error) throw new Error(error.message);
     const updated = normalizeSettingsRow(data as Record<string, unknown>);
+    writeCatalogCache('settings', updated);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('awn-settings-updated', { detail: updated })
@@ -586,14 +664,17 @@ export const supabaseAdapter: DataAdapter = {
   // ---------------- Public / Customer Orders & RPCs ----------------
   async createOrder(input: CreateOrderV2Input): Promise<CreatedOrderReceipt> {
     const client = requireSupabase();
-    const currentSettings = await this.getSettings();
-    if (
-      currentSettings.maintenance_mode === 'pause_orders' ||
-      currentSettings.maintenance_mode === 'full'
-    ) {
-      throw new Error(
-        currentSettings.maintenance_message?.trim() || DEFAULT_PAUSE_ORDERS_MESSAGE
-      );
+    const orderSource = input.order_source ?? 'web';
+    if (orderSource === 'web') {
+      const currentSettings = await this.getSettings();
+      if (
+        currentSettings.maintenance_mode === 'pause_orders' ||
+        currentSettings.maintenance_mode === 'full'
+      ) {
+        throw new Error(
+          currentSettings.maintenance_message?.trim() || DEFAULT_PAUSE_ORDERS_MESSAGE
+        );
+      }
     }
 
     const orderPhotoPath = await uploadToPrivateBucket(
@@ -638,6 +719,7 @@ export const supabaseAdapter: DataAdapter = {
       p_work_location_text: input.work_location_text?.trim() || null,
       p_no_refund_policy_accepted: Boolean(input.no_refund_policy_accepted),
       p_assigned_worker_id: input.assigned_worker_id ?? null,
+      p_order_source: orderSource,
     });
 
     if (error) throw new Error(error.message);

@@ -16,6 +16,7 @@ import { TiltCard } from '../components/TiltCard';
 import { TradeAccordionPicker } from '../components/TradeAccordionPicker';
 import { dataAdapter } from '../services/dataService';
 import type { Trade, TradeCategory } from '../types';
+import { readCatalogCache } from '../utils/catalogCache';
 import { getTradeVisual, HOME_TOP_9_KEYWORDS } from '../utils/tradeIcons';
 
 const TRUST_FEATURES = [
@@ -26,9 +27,17 @@ const TRUST_FEATURES = [
 ] as const;
 
 export function HomePage() {
-  const [categories, setCategories] = useState<TradeCategory[]>([]);
-  const [trades, setTrades] = useState<Trade[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [categories, setCategories] = useState<TradeCategory[]>(
+    () => readCatalogCache<TradeCategory[]>('trade_categories') ?? []
+  );
+  const [trades, setTrades] = useState<Trade[]>(
+    () => readCatalogCache<Trade[]>('trades') ?? []
+  );
+  const [loading, setLoading] = useState(() => {
+    const c = readCatalogCache<TradeCategory[]>('trade_categories');
+    const t = readCatalogCache<Trade[]>('trades');
+    return !(c && c.length > 0 && t && t.length > 0);
+  });
   const [loadError, setLoadError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
 
@@ -43,9 +52,17 @@ export function HomePage() {
       })
       .catch(() => {
         if (!active) return;
-        setCategories([]);
-        setTrades([]);
-        setLoadError(true);
+        const cachedCats = readCatalogCache<TradeCategory[]>('trade_categories');
+        const cachedTrades = readCatalogCache<Trade[]>('trades');
+        if (cachedCats && cachedCats.length > 0 && cachedTrades && cachedTrades.length > 0) {
+          setCategories(cachedCats);
+          setTrades(cachedTrades);
+          setLoadError(false);
+        } else {
+          setCategories([]);
+          setTrades([]);
+          setLoadError(true);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);

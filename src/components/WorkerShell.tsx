@@ -24,7 +24,7 @@ import {
 import { setSelectedRole } from '../utils/rolePreference';
 import { DemoPreviewBanner } from './DemoPreviewBanner';
 import { Logo } from './Logo';
-import { OfflineBanner } from './OfflineBanner';
+import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { PauseOrdersBanner } from './PauseOrdersBanner';
 import { ThemeToggle } from './ThemeToggle';
 import { WorkerBottomNav, type WorkerTabKey } from './WorkerBottomNav';
@@ -240,7 +240,7 @@ export function WorkerShell({ children }: WorkerShellProps) {
       }}
     >
       <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--surface-bg)] text-[var(--text-primary)]">
-        <OfflineBanner />
+        <NetworkStatusBanner />
         <DemoPreviewBanner />
         {!isAdminPreview && <PauseOrdersBanner settings={platformSettings} />}
 
