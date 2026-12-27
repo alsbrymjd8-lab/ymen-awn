@@ -9,11 +9,17 @@ const config: CapacitorConfig = {
   },
   android: {
     allowMixedContent: false,
-    backgroundColor: '#22252A',
+    backgroundColor: '#F4F5F7',
   },
   plugins: {
     PushNotifications: {
       presentationOptions: ['badge', 'sound', 'alert'],
+    },
+    SystemBars: {
+      insetsHandling: 'native',
+      style: 'DEFAULT',
+      hidden: false,
+      initialViewportFitValueHint: 'cover',
     },
   },
 };

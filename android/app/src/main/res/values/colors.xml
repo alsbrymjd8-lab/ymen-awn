@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#D6192C</color>
+    <color name="colorPrimaryDark">#F4F5F7</color>
+    <color name="colorAccent">#D6192C</color>
+    <color name="awn_surface_bg">#F4F5F7</color>
+</resources>

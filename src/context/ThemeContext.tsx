@@ -1,10 +1,23 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  Capacitor,
+  SystemBars,
+  SystemBarsStyle,
+  SystemBarType,
+  registerPlugin,
+} from '@capacitor/core';
+import {
   THEME_STORAGE_KEY,
   ThemeContext,
   type ResolvedTheme,
   type ThemeMode,
 } from './theme-context';
+
+interface AwnSystemBarPlugin {
+  setTheme(options: { isDark: boolean; followSystem: boolean }): Promise<void>;
+}
+
+const AwnSystemBar = registerPlugin<AwnSystemBarPlugin>('AwnSystemBar');
 
 function readInitialMode(): ThemeMode {
   if (typeof window === 'undefined') return 'system';
@@ -27,11 +40,33 @@ function getSystemTheme(): ResolvedTheme {
 function applyThemeToDocument(resolved: ResolvedTheme): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  root.classList.toggle('dark', resolved === 'dark');
+  const isDark = resolved === 'dark';
+  root.classList.toggle('dark', isDark);
   root.style.colorScheme = resolved;
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) {
-    meta.setAttribute('content', resolved === 'dark' ? '#0E1014' : '#D6192C');
+  const themeColor = isDark ? '#0E1014' : '#F4F5F7';
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  metas.forEach((meta) => {
+    meta.setAttribute('content', themeColor);
+  });
+}
+
+async function syncNativeSystemBars(
+  resolved: ResolvedTheme,
+  followSystem: boolean
+): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  const isDark = resolved === 'dark';
+  const barStyle = isDark ? SystemBarsStyle.Dark : SystemBarsStyle.Light;
+  try {
+    await SystemBars.setStyle({ bar: SystemBarType.StatusBar, style: barStyle });
+    await SystemBars.setStyle({ bar: SystemBarType.NavigationBar, style: barStyle });
+  } catch {
+    // Ignore if built-in SystemBars plugin is unavailable
+  }
+  try {
+    await AwnSystemBar.setTheme({ isDark, followSystem });
+  } catch {
+    // Ignore if native theme bridge is unavailable
   }
 }
 
@@ -53,7 +88,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     applyThemeToDocument(resolvedTheme);
-  }, [resolvedTheme]);
+    void syncNativeSystemBars(resolvedTheme, mode === 'system');
+  }, [resolvedTheme, mode]);
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);

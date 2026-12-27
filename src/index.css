@@ -364,6 +364,182 @@
   animation: awn-emergency-pulse 2.4s ease-in-out infinite;
 }
 
+/* ============================================================================
+   شاشة البداية الأولى (RoleGate) — عمق خفيف وحركات سريعة بدون مكتبات خارجية
+   ============================================================================ */
+
+@keyframes awn-role-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes awn-role-shimmer {
+  0%,
+  66% {
+    transform: translateX(-130%) skewX(-18deg);
+    opacity: 0;
+  }
+  74% {
+    opacity: 0.85;
+  }
+  92% {
+    transform: translateX(330%) skewX(-18deg);
+    opacity: 0.5;
+  }
+  100% {
+    transform: translateX(330%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.role-enter {
+  animation: awn-role-enter 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--role-delay, 0ms);
+  will-change: transform, opacity;
+}
+
+.role-logo-glow {
+  background: radial-gradient(
+    circle,
+    rgba(214, 25, 44, 0.22) 0%,
+    rgba(214, 25, 44, 0.08) 40%,
+    rgba(214, 25, 44, 0) 70%
+  );
+}
+
+.dark .role-logo-glow {
+  background: radial-gradient(
+    circle,
+    rgba(214, 25, 44, 0.34) 0%,
+    rgba(214, 25, 44, 0.12) 42%,
+    rgba(214, 25, 44, 0) 72%
+  );
+}
+
+.role-logo-frame {
+  width: 74px;
+  height: 74px;
+  border-radius: 22px;
+  padding: 6px;
+  background-color: #ffffff;
+  box-shadow:
+    0 12px 28px -8px rgba(214, 25, 44, 0.24),
+    0 4px 12px rgba(26, 29, 33, 0.08);
+}
+
+.dark .role-logo-frame {
+  box-shadow:
+    0 14px 30px -8px rgba(214, 25, 44, 0.38),
+    0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.role-card-primary {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(150deg, #e62538 0%, #d6192c 52%, #b51223 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0 rgba(110, 8, 18, 0.3),
+    0 5px 0 #9b101e,
+    0 18px 34px -12px rgba(214, 25, 44, 0.46);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.dark .role-card-primary {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(90, 6, 14, 0.42),
+    0 5px 0 #8a0f1c,
+    0 20px 36px -12px rgba(0, 0, 0, 0.65),
+    0 0 32px -14px rgba(214, 25, 44, 0.5);
+}
+
+.role-card-primary::after {
+  content: '';
+  position: absolute;
+  top: -28%;
+  bottom: -28%;
+  left: 0;
+  width: 42%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.14) 44%,
+    rgba(255, 255, 255, 0.26) 50%,
+    rgba(255, 255, 255, 0.14) 56%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translateX(-130%) skewX(-18deg);
+  opacity: 0;
+  animation: awn-role-shimmer 5.2s cubic-bezier(0.22, 1, 0.36, 1) 0.9s infinite;
+  will-change: transform, opacity;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .role-card-primary:hover {
+    transform: translateY(-2px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.36),
+      inset 0 -1px 0 rgba(110, 8, 18, 0.32),
+      0 7px 0 #9b101e,
+      0 22px 40px -12px rgba(214, 25, 44, 0.54);
+  }
+}
+
+.role-card-primary:active {
+  transform: translateY(2px) scale(0.985);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 2px 0 #9b101e,
+    0 8px 18px -8px rgba(214, 25, 44, 0.42);
+}
+
+.role-card-secondary {
+  position: relative;
+  background: linear-gradient(160deg, #2a2e35 0%, #22252a 55%, #1b1e23 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 4px 0 #14161a,
+    0 14px 28px -12px rgba(26, 29, 33, 0.4);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease;
+}
+
+.dark .role-card-secondary {
+  background: linear-gradient(160deg, #262a32 0%, #22252a 55%, #181b21 100%);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 4px 0 #0f1115,
+    0 16px 30px -12px rgba(0, 0, 0, 0.65);
+}
+
+.role-card-secondary:has(button:active) {
+  transform: translateY(1px) scale(0.992);
+}
+
+.role-cta-pill {
+  box-shadow:
+    inset 0 -2px 0 rgba(214, 25, 44, 0.1),
+    0 8px 18px -6px rgba(90, 6, 14, 0.38);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* احترام إعداد تقليل الحركة في الهاتف */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -372,7 +548,9 @@
 
   .animate-fade-up,
   .stagger-item,
-  .animate-emergency-pulse {
+  .animate-emergency-pulse,
+  .role-enter,
+  .role-card-primary::after {
     animation: none !important;
   }
 
@@ -381,18 +559,25 @@
   .card-3d-tilt::after,
   .icon-3d-badge,
   .fab-3d,
-  .flip-card-inner {
+  .flip-card-inner,
+  .role-card-primary,
+  .role-card-secondary,
+  .role-cta-pill {
     transition: none !important;
   }
 
   .card-3d-tilt,
   .card-3d-tilt:active,
   .card-3d:active,
-  .fab-3d:active {
+  .fab-3d:active,
+  .role-card-primary:hover,
+  .role-card-primary:active,
+  .role-card-secondary:has(button:active) {
     transform: none !important;
   }
 
-  .card-3d-tilt::after {
+  .card-3d-tilt::after,
+  .role-card-primary::after {
     display: none !important;
   }
 }
