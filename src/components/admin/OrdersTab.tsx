@@ -180,6 +180,7 @@ interface OrdersTabProps {
 interface OrderEditorProps {
   order: OrderRecord;
   approvedWorkers: WorkerRecord[];
+  preferredWorker?: WorkerRecord | null;
   trades: Trade[];
   districts: District[];
   settings: AppSettings;
@@ -246,6 +247,7 @@ function SectionHeader({
 function DailyOrderEditor({
   order,
   approvedWorkers,
+  preferredWorker,
   trades,
   districts,
   settings,
@@ -383,6 +385,40 @@ function DailyOrderEditor({
     dailyApprovedWorkers.find((w) => w.id === assignedWorkerId) ??
     approvedWorkers.find((w) => w.id === assignedWorkerId) ??
     null;
+
+  const preferredWorkerMeta = useMemo(() => {
+    if (!order.preferred_worker_id) return null;
+    const cand = candidates.find(
+      (c) => c.id === order.preferred_worker_id || c.is_preferred_worker
+    );
+    const status = cand?.worker_status ?? preferredWorker?.status ?? null;
+    const isAvailableToday =
+      cand !== undefined ? cand.is_available_today : preferredWorker?.is_available_today;
+    const workerName = preferredWorker?.full_name ?? cand?.full_name ?? 'غير محدد';
+
+    let unavailableReason: string | null = null;
+    if (!preferredWorker && !cand) {
+      unavailableReason = 'غير متوفر في السجل (قد يكون محذوفاً) — يرجى ترشيح بديل بنفس الكفاءة فوراً.';
+    } else if (status && status !== 'approved') {
+      const statusLabel =
+        status === 'inactive'
+          ? 'خامل'
+          : status === 'suspended'
+            ? 'موقوف'
+            : status === 'pending_review' || status === 'needs_docs'
+              ? 'قيد المراجعة'
+              : 'مرفوض';
+      unavailableReason = `حالة العامل المفضّل (${workerName}): ${statusLabel} — يرجى اختيار بديل بنفس الكفاءة فوراً.`;
+    } else if (isAvailableToday === false) {
+      unavailableReason = `العامل المفضّل (${workerName}) معتمد لكنه غير متاح اليوم / مشغول — يُنصح بالتأكد من جاهزيته أو اختيار بديل فوراً.`;
+    }
+
+    return {
+      workerName,
+      isActiveApproved: status === 'approved' && isAvailableToday !== false,
+      unavailableReason,
+    };
+  }, [order.preferred_worker_id, candidates, preferredWorker]);
 
   // تحميل المرشحين والولاء تلقائياً عند فتح قسم التسعير
   useEffect(() => {
@@ -736,6 +772,33 @@ function DailyOrderEditor({
         </div>
       )}
 
+      {order.preferred_worker_id && (
+        <div
+          className={`flex flex-col gap-1.5 rounded-2xl border p-3 font-bold ${
+            preferredWorkerMeta?.unavailableReason
+              ? 'border-amber-500/45 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+              : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black text-white">
+              <UserCheck className="h-3 w-3" />
+              <span>فضّل العميل نفس مقدّم الخدمة السابق</span>
+            </span>
+            {preferredWorkerMeta && (
+              <span className="text-[11px] font-black">
+                ({preferredWorkerMeta.workerName})
+              </span>
+            )}
+          </div>
+          {preferredWorkerMeta?.unavailableReason && (
+            <p className="text-[11px] font-bold leading-5">
+              {preferredWorkerMeta.unavailableReason}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* القسم أ: ملخص الطلب والعميل */}
       <div className="overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-card)]">
         <SectionHeader
@@ -879,21 +942,44 @@ function DailyOrderEditor({
                 {loadingCandidates && <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--text-secondary)]" />}
               </div>
 
+              {preferredWorkerMeta?.unavailableReason && (
+                <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-200">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{preferredWorkerMeta.unavailableReason}</span>
+                </div>
+              )}
+
               {candidates.length === 0 ? (
                 <p className="text-[11px] font-bold text-[var(--text-secondary)]">
                   لا يوجد مرشحون معتمدون مطابقون حالياً — يمكنك الاختيار يدوياً من القائمة أدناه.
                 </p>
               ) : (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {candidates.slice(0, 6).map((cand) => {
+                  {(() => {
+                    const top = candidates.slice(0, 6);
+                    const pref = order.preferred_worker_id
+                      ? candidates.find(
+                          (c) => c.id === order.preferred_worker_id || c.is_preferred_worker
+                        )
+                      : undefined;
+                    const displayed =
+                      pref && !top.some((c) => c.id === pref.id) ? [...top, pref] : top;
+                    return displayed;
+                  })().map((cand) => {
                     const selected = assignedWorkerId === cand.id;
+                    const isPreferred = Boolean(
+                      cand.is_preferred_worker ||
+                        (order.preferred_worker_id && cand.id === order.preferred_worker_id)
+                    );
                     return (
                       <div
                         key={cand.id}
                         className={`flex flex-col gap-1.5 rounded-xl border p-2.5 transition ${
                           selected
                             ? 'border-[var(--brand-primary)] bg-[var(--brand-primary-soft)]/50'
-                            : 'border-[var(--border-soft)] bg-[var(--surface-card)]'
+                            : isPreferred
+                              ? 'border-emerald-500/50 bg-emerald-500/8'
+                              : 'border-[var(--border-soft)] bg-[var(--surface-card)]'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -910,6 +996,11 @@ function DailyOrderEditor({
                           </span>
                         </div>
                         <div className="flex flex-wrap gap-1 text-[10px] font-bold">
+                          {isPreferred && (
+                            <span className="rounded-full bg-emerald-600 px-2 py-0.5 font-black text-white">
+                              مفضّل لدى العميل
+                            </span>
+                          )}
                           <span
                             className={`rounded-full px-2 py-0.5 ${
                               cand.has_matching_trade
@@ -2596,6 +2687,12 @@ export function OrdersTab({
                           {ORDER_SOURCE_BADGE[order.order_source].label}
                         </span>
                       )}
+                      {!isB2b && order.preferred_worker_id && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/15 px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                          <UserCheck className="h-3 w-3" />
+                          <span>مقدّم خدمة مفضّل</span>
+                        </span>
+                      )}
                       {!isB2b &&
                         order.worker_payout_status === 'paid' &&
                         order.status !== 'cancelled' && (
@@ -2642,6 +2739,11 @@ export function OrdersTab({
                     <DailyOrderEditor
                       order={order}
                       approvedWorkers={approvedWorkers}
+                      preferredWorker={
+                        order.preferred_worker_id
+                          ? workers.find((w) => w.id === order.preferred_worker_id) ?? null
+                          : null
+                      }
                       trades={trades}
                       districts={districts}
                       settings={settings}

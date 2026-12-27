@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Award,
@@ -15,6 +16,7 @@ import {
   MessageCircle,
   MessageSquare,
   Phone,
+  RotateCcw,
   ShieldCheck,
   Star,
   Trash2,
@@ -131,6 +133,7 @@ export function CustomerOrderCard({
   onRefresh,
   onRemoveLocal,
 }: CustomerOrderCardProps) {
+  const navigate = useNavigate();
   const isB2b = view.order_type === 'employee';
   const [disclaimerAccepted, setDisclaimerAccepted] = useState(view.disclaimer_accepted);
   const [receiptDataUrl, setReceiptDataUrl] = useState<string | null>(null);
@@ -1123,14 +1126,42 @@ export function CustomerOrderCard({
               )}
 
             {view.status === 'completed' && (
-              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs leading-6">
-                <p className="font-black text-emerald-700 dark:text-emerald-400">
-                  تم إتمام الطلب وإغلاقه. شكراً لثقتك بمنصة عون.
-                </p>
-                {view.final_price !== null && (
-                  <p className="mt-1 font-bold text-[var(--text-primary)]">
-                    السعر النهائي الشامل: {formatYemeniCurrency(view.final_price)}
+              <div className="space-y-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs leading-6">
+                <div>
+                  <p className="font-black text-emerald-700 dark:text-emerald-400">
+                    تم إتمام الطلب وإغلاقه. شكراً لثقتك بمنصة عون.
                   </p>
+                  {view.final_price !== null && (
+                    <p className="mt-1 font-bold text-[var(--text-primary)]">
+                      السعر النهائي الشامل: {formatYemeniCurrency(view.final_price)}
+                    </p>
+                  )}
+                </div>
+
+                {!isB2b && view.preferred_worker_id && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate('/order', {
+                        state: {
+                          reorderPreferredWorkerId: view.preferred_worker_id,
+                          reorderTradeId: view.trade_id ?? null,
+                          reorderCustomTradeText: view.custom_trade_text ?? null,
+                          reorderTradeName: view.trade_name ?? null,
+                          reorderGovernorateId: view.governorate_id ?? null,
+                          reorderGovernorateName: view.governorate_name ?? null,
+                          reorderDistrictId: view.district_id ?? null,
+                          reorderDistrictName: view.district_name ?? null,
+                          reorderCustomAreaText: view.custom_area_text ?? null,
+                          reorderIsRemoteService: Boolean(view.is_remote_service),
+                        },
+                      })
+                    }
+                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--brand-primary)] px-4 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-[var(--brand-primary-hover)] active:scale-[0.985]"
+                  >
+                    <RotateCcw className="h-4 w-4 shrink-0" />
+                    <span>اطلب نفس مقدّم الخدمة</span>
+                  </button>
                 )}
               </div>
             )}

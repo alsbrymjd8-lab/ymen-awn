@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Briefcase,
   CalendarClock,
@@ -17,6 +17,7 @@ import {
   ShieldAlert,
   Trash2,
   User,
+  UserCheck,
   Wallet,
   Wrench,
   Zap,
@@ -106,13 +107,30 @@ function getHelperKind(tradeName: string): 'tank' | 'cleaning' | 'debris' | 'gen
   return null;
 }
 
+interface ReorderNavState {
+  reorderPreferredWorkerId?: string | null;
+  reorderTradeId?: string | null;
+  reorderCustomTradeText?: string | null;
+  reorderTradeName?: string | null;
+  reorderGovernorateId?: string | null;
+  reorderGovernorateName?: string | null;
+  reorderDistrictId?: string | null;
+  reorderDistrictName?: string | null;
+  reorderCustomAreaText?: string | null;
+  reorderIsRemoteService?: boolean;
+}
+
 export function OrderPage() {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
+
+  const reorderState = (location.state ?? null) as ReorderNavState | null;
+  const hasReorderState = Boolean(reorderState?.reorderPreferredWorkerId);
 
   const initialTradeParam = searchParams.get('trade') ?? '';
   const initialOrderType: OrderType =
-    searchParams.get('type') === 'employee' ? 'employee' : 'daily';
+    !hasReorderState && searchParams.get('type') === 'employee' ? 'employee' : 'daily';
   const initialEmergency =
     initialOrderType === 'daily' &&
     (searchParams.get('emergency') === 'true' || searchParams.get('emergency') === '1');
@@ -124,7 +142,11 @@ export function OrderPage() {
     readFormDraft<OrderPageDraft>(ORDER_DRAFT_KEY)
   );
   const hasUrlOrderOverrides = Boolean(
-    initialTradeParam || initialCustom || searchParams.get('type') || searchParams.get('emergency')
+    hasReorderState ||
+      initialTradeParam ||
+      initialCustom ||
+      searchParams.get('type') ||
+      searchParams.get('emergency')
   );
 
   // Catalogs & Settings (مع قراءة الكاش المحلي فوراً لتسريع الفتح على الشبكة الضعيفة)
@@ -162,19 +184,34 @@ export function OrderPage() {
   const [catalogLoadFailed, setCatalogLoadFailed] = useState(false);
   const [catalogRetryKey, setCatalogRetryKey] = useState(0);
 
+  // Preferred worker (طلب نفس مقدّم الخدمة السابق — معرّف داخلي فقط دون أي بيانات شخصية)
+  const [preferredWorkerId, setPreferredWorkerId] = useState<string | null>(() =>
+    reorderState?.reorderPreferredWorkerId ?? null
+  );
+
   // Order type (daily vs B2B employee)
   const [orderType, setOrderType] = useState<OrderType>(() =>
     !hasUrlOrderOverrides && initialDraft?.orderType ? initialDraft.orderType : initialOrderType
   );
 
   // Daily form state
-  const [selectedTradeId, setSelectedTradeId] = useState<string>(() =>
-    initialCustom
-      ? CUSTOM_TRADE_VALUE
-      : initialTradeParam || (!hasUrlOrderOverrides && initialDraft?.selectedTradeId ? initialDraft.selectedTradeId : '')
-  );
+  const [selectedTradeId, setSelectedTradeId] = useState<string>(() => {
+    if (reorderState?.reorderTradeId) return reorderState.reorderTradeId;
+    if (hasReorderState && reorderState?.reorderCustomTradeText) return CUSTOM_TRADE_VALUE;
+    if (initialCustom) return CUSTOM_TRADE_VALUE;
+    return (
+      initialTradeParam ||
+      (!hasUrlOrderOverrides && initialDraft?.selectedTradeId
+        ? initialDraft.selectedTradeId
+        : '')
+    );
+  });
   const [customTradeText, setCustomTradeText] = useState(() =>
-    initialCustom ? initialCustomLabel : initialDraft?.customTradeText ?? ''
+    hasReorderState
+      ? reorderState?.reorderCustomTradeText ?? ''
+      : initialCustom
+        ? initialCustomLabel
+        : initialDraft?.customTradeText ?? ''
   );
   const [preferredWorkerGender, setPreferredWorkerGender] =
     useState<PreferredWorkerGender>(() => initialDraft?.preferredWorkerGender ?? 'any');
@@ -196,14 +233,27 @@ export function OrderPage() {
 
   // Location & time
   const [governorateId, setGovernorateId] = useState(
-    () => initialDraft?.governorateId ?? ''
+    () => reorderState?.reorderGovernorateId ?? initialDraft?.governorateId ?? ''
   );
-  const [districtId, setDistrictId] = useState(() => initialDraft?.districtId ?? '');
-  const [useManualArea, setUseManualArea] = useState(
-    () => Boolean(initialDraft?.useManualArea)
+  const [districtId, setDistrictId] = useState(
+    () => reorderState?.reorderDistrictId ?? initialDraft?.districtId ?? ''
   );
-  const [customAreaText, setCustomAreaText] = useState(
-    () => initialDraft?.customAreaText ?? ''
+  const [useManualArea, setUseManualArea] = useState(() => {
+    if (hasReorderState) {
+      return Boolean(
+        !reorderState?.reorderIsRemoteService &&
+          !reorderState?.reorderDistrictId &&
+          reorderState?.reorderCustomAreaText
+      );
+    }
+    return Boolean(initialDraft?.useManualArea);
+  });
+  const [customAreaText, setCustomAreaText] = useState(() =>
+    hasReorderState
+      ? !reorderState?.reorderIsRemoteService && !reorderState?.reorderDistrictId
+        ? reorderState?.reorderCustomAreaText ?? ''
+        : ''
+      : initialDraft?.customAreaText ?? ''
   );
   const [addressNotes, setAddressNotes] = useState(() => initialDraft?.addressNotes ?? '');
   const [customerLat, setCustomerLat] = useState<number | null>(null);
@@ -747,6 +797,7 @@ export function OrderPage() {
           parsedBudget !== null && Number.isFinite(parsedBudget) && parsedBudget >= 0
             ? parsedBudget
             : null,
+        preferred_worker_id: preferredWorkerId,
         terms_accepted: true,
         privacy_accepted: true,
       });
@@ -869,6 +920,27 @@ export function OrderPage() {
           <span>موظف لشركة (B2B)</span>
         </button>
       </div>
+
+      {orderType === 'daily' && preferredWorkerId && (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs font-bold text-emerald-900 dark:text-emerald-100"
+        >
+          <span className="flex min-w-0 flex-1 items-start gap-2 leading-6">
+            <UserCheck className="mt-1 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>
+              طلب نفس مقدّم الخدمة السابق — سيتم ترشيحه إن كان متاحاً، أو توفير بديل بنفس الكفاءة.
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setPreferredWorkerId(null)}
+            className="shrink-0 rounded-xl border border-emerald-600/30 bg-[var(--surface-card)] px-3 py-1.5 text-[11px] font-black text-emerald-700 transition hover:bg-emerald-500/15 dark:text-emerald-300"
+          >
+            إلغاء التفضيل
+          </button>
+        </div>
+      )}
 
       {hasDraft && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-500/30 bg-sky-500/8 px-3.5 py-2 text-[11px] font-bold text-sky-900 dark:text-sky-100">

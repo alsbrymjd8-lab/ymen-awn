@@ -627,6 +627,7 @@ create table if not exists public.orders (
   payment_rejected_at timestamptz,
   order_source text not null default 'web'
     check (order_source in ('web', 'phone', 'whatsapp', 'admin')),
+  preferred_worker_id uuid references public.workers(id) on delete set null,
   created_at timestamptz not null default now()
 );
 
@@ -690,6 +691,7 @@ alter table public.orders add column if not exists policy_accepted_at timestampt
 alter table public.orders add column if not exists payment_rejection_reason text;
 alter table public.orders add column if not exists payment_rejected_at timestamptz;
 alter table public.orders add column if not exists order_source text not null default 'web';
+alter table public.orders add column if not exists preferred_worker_id uuid references public.workers(id) on delete set null;
 
 create index if not exists idx_orders_status on public.orders(status);
 create index if not exists idx_orders_code on public.orders(order_code);
@@ -1912,6 +1914,11 @@ drop function if exists public.create_public_order(
   text, text, date, text, text, double precision, double precision, numeric, boolean, boolean,
   text, text, text, text, int, text, text, numeric, text, boolean, uuid
 );
+drop function if exists public.create_public_order(
+  text, text, uuid, uuid, text, text, uuid, text, text, jsonb, text, boolean, text, text,
+  text, text, date, text, text, double precision, double precision, numeric, boolean, boolean,
+  text, text, text, text, int, text, text, numeric, text, boolean, uuid, text
+);
 
 create or replace function public.create_public_order(
   p_customer_name text,
@@ -1949,7 +1956,8 @@ create or replace function public.create_public_order(
   p_work_location_text text default null,
   p_no_refund_policy_accepted boolean default false,
   p_assigned_worker_id uuid default null,
-  p_order_source text default 'web'
+  p_order_source text default 'web',
+  p_preferred_worker_id uuid default null
 )
 returns table (
   id uuid,
@@ -1975,6 +1983,7 @@ declare
   v_order_source text := 'web';
   v_schedule text;
   v_assigned_worker uuid := null;
+  v_preferred_worker uuid := null;
 begin
   v_norm_phone := public.normalize_yemen_phone(p_customer_phone);
 
@@ -2042,6 +2051,13 @@ begin
     limit 1;
   end if;
 
+  if v_order_type = 'daily' and p_preferred_worker_id is not null then
+    select w.id into v_preferred_worker
+    from public.workers w
+    where w.id = p_preferred_worker_id
+    limit 1;
+  end if;
+
   insert into public.orders (
     order_code,
     customer_name,
@@ -2081,6 +2097,7 @@ begin
     work_location_text,
     no_refund_policy_accepted,
     assigned_worker_id,
+    preferred_worker_id,
     order_source,
     status
   ) values (
@@ -2122,6 +2139,7 @@ begin
     nullif(btrim(coalesce(p_work_location_text, '')), ''),
     coalesce(p_no_refund_policy_accepted, false),
     v_assigned_worker,
+    v_preferred_worker,
     v_order_source,
     'new'
   )
@@ -2134,12 +2152,12 @@ $$;
 revoke all on function public.create_public_order(
   text, text, uuid, uuid, text, text, uuid, text, text, jsonb, text, boolean, text, text,
   text, text, date, text, text, double precision, double precision, numeric, boolean, boolean,
-  text, text, text, text, int, text, text, numeric, text, boolean, uuid, text
+  text, text, text, text, int, text, text, numeric, text, boolean, uuid, text, uuid
 ) from public;
 grant execute on function public.create_public_order(
   text, text, uuid, uuid, text, text, uuid, text, text, jsonb, text, boolean, text, text,
   text, text, date, text, text, double precision, double precision, numeric, boolean, boolean,
-  text, text, text, text, int, text, text, numeric, text, boolean, uuid, text
+  text, text, text, text, int, text, text, numeric, text, boolean, uuid, text, uuid
 ) to anon, authenticated;
 
 -- 6.1) استعلام العميل عن طلبه (بلا tracking_token في النتيجة وبلا تجاوز للتوكن، وبلا هاتف عامل أو عنوان دقيق أو عمولة)
@@ -2165,11 +2183,18 @@ begin
     'order_code', o.order_code,
     'order_type', o.order_type,
     'status', o.status,
+    'trade_id', o.trade_id,
     'trade_name', t.name,
     'custom_trade_text', o.custom_trade_text,
+    'governorate_id', o.governorate_id,
     'governorate_name', g.name,
+    'district_id', o.district_id,
     'district_name', d.name,
     'custom_area_text', o.custom_area_text,
+    'preferred_worker_id', case
+      when o.order_type = 'daily' and o.status = 'completed' and o.assigned_worker_id is not null then o.assigned_worker_id
+      else null
+    end,
     'preferred_time', o.preferred_time,
     'preferred_time_mode', o.preferred_time_mode,
     'preferred_date', o.preferred_date,
@@ -4156,6 +4181,8 @@ begin
       w.accepts_emergency,
       w.weekly_availability,
       (w.id = any(v_order.declined_worker_ids)) as previously_declined,
+      (v_order.preferred_worker_id is not null and w.id = v_order.preferred_worker_id) as is_preferred_worker,
+      w.status as worker_status,
       (v_order.trade_id is not null and v_order.trade_id = any(w.trade_ids)) as has_matching_trade,
       case
         when v_order.is_remote_service = true then 'remote'
@@ -4180,6 +4207,14 @@ begin
         or (v_order.order_type = 'daily' and w.worker_category = 'craftsman')
       )
     order by
+      -- المعيار 0: مقدّم الخدمة المفضّل من العميل (إن كان معتمداً ونشطاً اليوم)
+      (case
+        when v_order.preferred_worker_id is not null
+          and w.id = v_order.preferred_worker_id
+          and w.status = 'approved'
+          and w.is_available_today = true
+        then 1 else 0
+      end) desc,
       -- المعيار 1: المهنة المطابقة
       (case when v_order.trade_id is not null and v_order.trade_id = any(w.trade_ids) then 1 else 0 end) desc,
       -- المعيار 2: الأقرب بالموقع (وللخدمات عن بُعد = 0 حتى لا يؤثر الموقع)
@@ -5059,3 +5094,6 @@ begin
     end if;
   end loop;
 end $$;
+
+-- تحديث مخطط PostgREST تلقائياً بعد الترقية
+notify pgrst, 'reload schema';

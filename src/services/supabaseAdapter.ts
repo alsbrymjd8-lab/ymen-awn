@@ -251,6 +251,8 @@ function normalizeOrderRow(row: Record<string, unknown>): OrderRecord {
       raw.order_source === 'admin'
         ? raw.order_source
         : 'web',
+    preferred_worker_id:
+      typeof raw.preferred_worker_id === 'string' ? raw.preferred_worker_id : null,
   };
 }
 
@@ -720,6 +722,10 @@ export const supabaseAdapter: DataAdapter = {
       p_no_refund_policy_accepted: Boolean(input.no_refund_policy_accepted),
       p_assigned_worker_id: input.assigned_worker_id ?? null,
       p_order_source: orderSource,
+      p_preferred_worker_id:
+        (input.order_type ?? 'daily') === 'daily'
+          ? (input.preferred_worker_id ?? null)
+          : null,
     });
 
     if (error) throw new Error(error.message);

@@ -414,6 +414,7 @@ export interface OrderRecord {
   payment_rejection_reason?: string | null;
   payment_rejected_at?: string | null;
   order_source?: OrderSource;
+  preferred_worker_id?: string | null;
   awaiting_worker_quote_at?: string | null;
   worker_quoted_at?: string | null;
   quoted_at?: string | null;
@@ -521,6 +522,7 @@ export interface CreateOrderV2Input {
   no_refund_policy_accepted?: boolean;
   assigned_worker_id?: string | null;
   order_source?: OrderSource;
+  preferred_worker_id?: string | null;
 }
 
 export interface CreatedOrderReceipt {
@@ -564,11 +566,15 @@ export interface CustomerOrderTrackingView {
   order_code: string;
   order_type?: OrderType;
   status: OrderStatusV2;
+  trade_id?: string | null;
   trade_name: string | null;
   custom_trade_text: string | null;
+  governorate_id?: string | null;
   governorate_name: string | null;
+  district_id?: string | null;
   district_name: string | null;
   custom_area_text: string | null;
+  preferred_worker_id?: string | null;
   preferred_time: string;
   preferred_time_mode?: PreferredTimeMode;
   preferred_date?: string | null;
@@ -881,6 +887,8 @@ export interface CandidateWorkerView {
   accepts_emergency: boolean;
   weekly_availability: WeeklyAvailability | null;
   previously_declined: boolean;
+  is_preferred_worker?: boolean;
+  worker_status?: WorkerStatusV2;
   has_matching_trade: boolean;
   location_match_level: 'district' | 'governorate' | 'remote' | 'other';
   completed_orders_count: number;

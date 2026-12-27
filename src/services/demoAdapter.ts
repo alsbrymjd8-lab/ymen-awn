@@ -1175,6 +1175,10 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
       payout_date: null,
       admin_notes: null,
       order_type: orderType,
+      preferred_worker_id:
+        orderType === 'daily' && input.preferred_worker_id
+          ? input.preferred_worker_id
+          : null,
       declined_worker_ids: [],
       loyalty_discount_applied: false,
       loyalty_discount_amount: 0,
@@ -1265,11 +1269,20 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
       order_code: order.order_code,
       order_type: order.order_type ?? 'daily',
       status: order.status,
+      trade_id: order.trade_id,
       trade_name: tradeName,
       custom_trade_text: order.custom_trade_text,
+      governorate_id: order.governorate_id,
       governorate_name: govName,
+      district_id: order.district_id,
       district_name: distName,
       custom_area_text: order.custom_area_text,
+      preferred_worker_id:
+        (order.order_type ?? 'daily') === 'daily' &&
+        order.status === 'completed' &&
+        order.assigned_worker_id
+          ? order.assigned_worker_id
+          : null,
       preferred_time: order.preferred_time,
       preferred_time_mode: order.preferred_time_mode ?? 'preset',
       preferred_date: order.preferred_date ?? null,
@@ -2625,6 +2638,14 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
     const tradeScore = (w: WorkerRecord) =>
       order.trade_id && w.trade_ids.includes(order.trade_id) ? 1 : 0;
 
+    const preferredActiveScore = (w: WorkerRecord) =>
+      order.preferred_worker_id &&
+      w.id === order.preferred_worker_id &&
+      w.status === 'approved' &&
+      w.is_available_today
+        ? 1
+        : 0;
+
     const locationScore = (w: WorkerRecord) => {
       if (order.is_remote_service || isEmpOrder) return 0;
       if (order.district_id && w.district_id === order.district_id) return 2;
@@ -2634,6 +2655,8 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
 
     return filtered
       .sort((a, b) => {
+        const prefDiff = preferredActiveScore(b) - preferredActiveScore(a);
+        if (prefDiff !== 0) return prefDiff;
         const tsDiff = tradeScore(b) - tradeScore(a);
         if (tsDiff !== 0) return tsDiff;
         const lsDiff = locationScore(b) - locationScore(a);
@@ -2661,6 +2684,10 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
           accepts_emergency: Boolean(w.accepts_emergency),
           weekly_availability: w.weekly_availability ?? null,
           previously_declined: declinedSet.has(w.id),
+          is_preferred_worker: Boolean(
+            order.preferred_worker_id && w.id === order.preferred_worker_id
+          ),
+          worker_status: w.status,
           has_matching_trade: tradeScore(w) === 1,
           location_match_level: locLevel,
           completed_orders_count: w.completed_orders_count,
