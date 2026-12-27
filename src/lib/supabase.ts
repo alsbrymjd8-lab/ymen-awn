@@ -49,6 +49,26 @@ if (!hasUrl && !hasKey) {
   validConfig = true;
 }
 
+const isPublishableKey = rawAnonKey.startsWith('sb_publishable_');
+
+const supabaseFetch: typeof fetch = (input, init) => {
+  const sourceHeaders =
+    init?.headers ?? (input instanceof Request ? input.headers : undefined);
+  const headers = new Headers(sourceHeaders);
+  if (!headers.get('apikey')?.trim()) {
+    headers.set('apikey', rawAnonKey);
+  }
+  // New sb_publishable_* keys are not JWTs — never send them as Bearer tokens
+  // (keep Authorization intact whenever a real user session JWT is present).
+  if (
+    isPublishableKey &&
+    headers.get('authorization')?.trim() === `Bearer ${rawAnonKey}`
+  ) {
+    headers.delete('authorization');
+  }
+  return fetch(input, { ...init, headers });
+};
+
 function createSafeClient(): { client: SupabaseClient | null; error: string | null } {
   if (!validConfig) {
     return { client: null, error: configError };
@@ -59,6 +79,9 @@ function createSafeClient(): { client: SupabaseClient | null; error: string | nu
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: true,
+      },
+      global: {
+        fetch: supabaseFetch,
       },
     });
     return { client, error: null };

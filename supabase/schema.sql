@@ -246,7 +246,7 @@ returns text
 language plpgsql
 volatile
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_alphabet constant text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -454,7 +454,7 @@ returns text
 language plpgsql
 volatile
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_alphabet constant text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
