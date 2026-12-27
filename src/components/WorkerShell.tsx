@@ -25,8 +25,10 @@ import { setSelectedRole } from '../utils/rolePreference';
 import { DemoPreviewBanner } from './DemoPreviewBanner';
 import { Logo } from './Logo';
 import { OfflineBanner } from './OfflineBanner';
+import { PauseOrdersBanner } from './PauseOrdersBanner';
 import { ThemeToggle } from './ThemeToggle';
 import { WorkerBottomNav, type WorkerTabKey } from './WorkerBottomNav';
+import { usePlatformSettings } from '../hooks/usePlatformSettings';
 
 const VALID_TABS = new Set<WorkerTabKey>(['orders', 'payouts', 'profile', 'notifications', 'account']);
 
@@ -220,6 +222,7 @@ export function WorkerShell({ children }: WorkerShellProps) {
     previewState !== null &&
     queueIndex >= 0 &&
     queueIndex < previewState.previewQueueIds.length - 1;
+  const platformSettings = usePlatformSettings(!isAdminPreview);
 
   return (
     <WorkerShellContext.Provider
@@ -239,6 +242,7 @@ export function WorkerShell({ children }: WorkerShellProps) {
       <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--surface-bg)] text-[var(--text-primary)]">
         <OfflineBanner />
         <DemoPreviewBanner />
+        {!isAdminPreview && <PauseOrdersBanner settings={platformSettings} />}
 
         {/* شريط الإدارة العلوي الثابت أثناء وضع الاستعراض والتعديل عن بُعد */}
         {isAdminPreview && previewState && (

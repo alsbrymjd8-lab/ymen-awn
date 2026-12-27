@@ -27,6 +27,7 @@ import { dataAdapter } from '../services/dataService';
 import type {
   District,
   Governorate,
+  MaintenanceMode,
   OrderType,
   PreferredTimeMode,
   PreferredWorkerGender,
@@ -35,6 +36,11 @@ import type {
   WorkScheduleType,
 } from '../types';
 import { canonicalYemeniPhone, isValidCanonicalYemeniPhone } from '../utils/authIdentity';
+import {
+  DEFAULT_MAINTENANCE_MODE,
+  DEFAULT_PAUSE_ORDERS_MESSAGE,
+  UNIFIED_SUPPORT_PHONE,
+} from '../utils/constants';
 import { saveCustomerOrderRef } from '../utils/customerOrdersStorage';
 import { compressImageToBase64 } from '../utils/image';
 import { buildWhatsAppUrl } from '../utils/phone';
@@ -83,9 +89,13 @@ export function OrderPage() {
   const [trades, setTrades] = useState<Trade[]>([]);
   const [governorates, setGovernorates] = useState<Governorate[]>([]);
   const [districts, setDistricts] = useState<District[]>([]);
-  const [supportPhone, setSupportPhone] = useState('774347612');
+  const [supportPhone, setSupportPhone] = useState(UNIFIED_SUPPORT_PHONE);
   const [emergencyNote, setEmergencyNote] = useState('');
   const [emergencyEnabled, setEmergencyEnabled] = useState(true);
+  const [maintenanceMode, setMaintenanceMode] = useState<MaintenanceMode>(
+    DEFAULT_MAINTENANCE_MODE
+  );
+  const [maintenanceMessage, setMaintenanceMessage] = useState('');
   const [loadingCatalogs, setLoadingCatalogs] = useState(true);
 
   // Order type (daily vs B2B employee)
@@ -174,8 +184,10 @@ export function OrderPage() {
         setTrades(tradeList);
         setGovernorates(govs);
         setDistricts(dists);
-        setSupportPhone(settings.whatsapp_number || '774347612');
+        setSupportPhone(settings.whatsapp_number || UNIFIED_SUPPORT_PHONE);
         setEmergencyNote(settings.emergency_note || '');
+        setMaintenanceMode(settings.maintenance_mode ?? DEFAULT_MAINTENANCE_MODE);
+        setMaintenanceMessage(settings.maintenance_message?.trim() || '');
         const isEmgOn = settings.emergency_enabled !== false;
         setEmergencyEnabled(isEmgOn);
         if (!isEmgOn) {
@@ -203,10 +215,37 @@ export function OrderPage() {
         if (active) setLoadingCatalogs(false);
       });
 
+    const handleSettingsUpdated = () => {
+      void dataAdapter
+        .getSettings()
+        .then((settings) => {
+          if (!active) return;
+          setSupportPhone(settings.whatsapp_number || UNIFIED_SUPPORT_PHONE);
+          setEmergencyNote(settings.emergency_note || '');
+          setMaintenanceMode(settings.maintenance_mode ?? DEFAULT_MAINTENANCE_MODE);
+          setMaintenanceMessage(settings.maintenance_message?.trim() || '');
+          const isEmgOn = settings.emergency_enabled !== false;
+          setEmergencyEnabled(isEmgOn);
+          if (!isEmgOn) {
+            setIsEmergency(false);
+          }
+        })
+        .catch(() => {
+          // Keep current state
+        });
+    };
+    window.addEventListener('awn-settings-updated', handleSettingsUpdated);
+
     return () => {
       active = false;
+      window.removeEventListener('awn-settings-updated', handleSettingsUpdated);
     };
   }, [initialTradeParam, initialCustom, setErrorMsg]);
+
+  const ordersPaused =
+    maintenanceMode === 'pause_orders' || maintenanceMode === 'full';
+  const pauseNoticeMessage =
+    maintenanceMessage || DEFAULT_PAUSE_ORDERS_MESSAGE;
 
   const filteredDistricts = useMemo(
     () => districts.filter((d) => d.governorate_id === governorateId),
@@ -284,6 +323,11 @@ export function OrderPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+
+    if (ordersPaused) {
+      setErrorMsg(pauseNoticeMessage);
+      return;
+    }
 
     if (!policiesAccepted) {
       setErrorMsg('يرجى الموافقة على الشروط والسياسات وسياسة الخصوصية قبل الإرسال.');
@@ -526,6 +570,33 @@ export function OrderPage() {
             : 'بدون تسجيل حساب أو كلمة مرور — أرسل تفاصيلك وسنتواصل معك بالسعر الموحد الشامل.'}
         </p>
       </div>
+
+      {ordersPaused && (
+        <div
+          role="alert"
+          className="mb-5 space-y-3 rounded-3xl border border-amber-400/55 bg-amber-50 p-4 text-amber-950 shadow-xs dark:border-amber-500/35 dark:bg-amber-950/60 dark:text-amber-100 sm:p-5"
+        >
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-sm font-black">استقبال الطلبات الجديدة متوقف مؤقتاً</p>
+              <p className="text-xs leading-6 opacity-90">{pauseNoticeMessage}</p>
+            </div>
+          </div>
+          <a
+            href={buildWhatsAppUrl(
+              supportPhone || UNIFIED_SUPPORT_PHONE,
+              'السلام عليكم فريق عون، أحتاج مساعدة طارئة أثناء إيقاف استقبال الطلبات الجديدة مؤقتاً.'
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-2.5 text-xs font-black text-white transition hover:bg-emerald-700"
+          >
+            <MessageCircle className="h-4 w-4" />
+            <span>التواصل عبر واتساب للطوارئ ({supportPhone || UNIFIED_SUPPORT_PHONE})</span>
+          </a>
+        </div>
+      )}
 
       {/* مبدّل نوع الطلب (خدمة يومية | توظيف شركات B2B) */}
       <div className="mb-4 grid grid-cols-2 gap-2">
@@ -1414,8 +1485,8 @@ export function OrderPage() {
         <div className="space-y-2.5 pt-1">
           <button
             type="submit"
-            disabled={submitting || loadingCatalogs}
-            className={`flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-4 text-sm font-black text-white shadow-[var(--shadow-float)] transition active:scale-[0.99] disabled:opacity-60 sm:text-base ${
+            disabled={submitting || loadingCatalogs || ordersPaused}
+            className={`flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-4 text-sm font-black text-white shadow-[var(--shadow-float)] transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 sm:text-base ${
               orderType === 'employee'
                 ? 'bg-indigo-600 hover:bg-indigo-700'
                 : isEmergency

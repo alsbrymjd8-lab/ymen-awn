@@ -177,10 +177,22 @@ create table if not exists public.settings (
     check (loyalty_discount_cap >= 0),
   inactivity_no_response_threshold int not null default 4
     check (inactivity_no_response_threshold >= 1),
+  app_latest_version text not null default '1.0.0',
+  app_latest_version_code int not null default 1
+    check (app_latest_version_code >= 1),
+  app_min_supported_version_code int not null default 1
+    check (app_min_supported_version_code >= 1),
+  app_update_mode text not null default 'none'
+    check (app_update_mode in ('none', 'optional', 'force')),
+  app_update_message text,
+  app_update_url text not null default 'https://github.com/alsbrymjd8-lab/ymen-awn/releases/download/latest/awn.apk',
+  maintenance_mode text not null default 'off'
+    check (maintenance_mode in ('off', 'pause_orders', 'full')),
+  maintenance_message text,
   updated_at timestamptz not null default now()
 );
 
--- ترقية آمنة لجدول settings (v6.1)
+-- ترقية آمنة لجدول settings (v6.1 + تحديثات APK ووضع الصيانة)
 alter table public.settings add column if not exists customer_normal_commission_type text not null default 'percentage';
 alter table public.settings add column if not exists customer_normal_commission_value numeric not null default 10;
 alter table public.settings add column if not exists worker_no_dashboard_commission_type text not null default 'percentage';
@@ -193,6 +205,14 @@ alter table public.settings add column if not exists emergency_enabled boolean n
 alter table public.settings add column if not exists loyalty_orders_threshold int not null default 3;
 alter table public.settings add column if not exists loyalty_discount_cap numeric not null default 2500;
 alter table public.settings add column if not exists inactivity_no_response_threshold int not null default 4;
+alter table public.settings add column if not exists app_latest_version text default '1.0.0';
+alter table public.settings add column if not exists app_latest_version_code int default 1;
+alter table public.settings add column if not exists app_min_supported_version_code int default 1;
+alter table public.settings add column if not exists app_update_mode text not null default 'none';
+alter table public.settings add column if not exists app_update_message text;
+alter table public.settings add column if not exists app_update_url text default 'https://github.com/alsbrymjd8-lab/ymen-awn/releases/download/latest/awn.apk';
+alter table public.settings add column if not exists maintenance_mode text not null default 'off';
+alter table public.settings add column if not exists maintenance_message text;
 
 do $$
 declare
@@ -210,6 +230,10 @@ begin
         or pg_get_constraintdef(oid) like '%loyalty_orders_threshold%'
         or pg_get_constraintdef(oid) like '%loyalty_discount_cap%'
         or pg_get_constraintdef(oid) like '%inactivity_no_response_threshold%'
+        or pg_get_constraintdef(oid) like '%app_latest_version_code%'
+        or pg_get_constraintdef(oid) like '%app_min_supported_version_code%'
+        or pg_get_constraintdef(oid) like '%app_update_mode%'
+        or pg_get_constraintdef(oid) like '%maintenance_mode%'
       )
   loop
     execute format('alter table public.settings drop constraint %I', v_con.conname);
@@ -237,7 +261,15 @@ begin
     add constraint settings_loyalty_discount_cap_check
       check (loyalty_discount_cap >= 0),
     add constraint settings_inactivity_no_response_threshold_check
-      check (inactivity_no_response_threshold >= 1);
+      check (inactivity_no_response_threshold >= 1),
+    add constraint settings_app_latest_version_code_check
+      check (app_latest_version_code >= 1),
+    add constraint settings_app_min_supported_version_code_check
+      check (app_min_supported_version_code >= 1),
+    add constraint settings_app_update_mode_check
+      check (app_update_mode in ('none', 'optional', 'force')),
+    add constraint settings_maintenance_mode_check
+      check (maintenance_mode in ('off', 'pause_orders', 'full'));
 end $$;
 
 -- 1.5) مولّد كود الموظف الرسمي (EMP-XXXXXX) وجدول مقدّمي الخدمة والموظفين (بدون أي حقول GPS نهائياً)
@@ -1923,6 +1955,7 @@ declare
   v_time_mode text;
   v_is_remote boolean := false;
   v_emergency_enabled boolean := true;
+  v_maintenance_mode text := 'off';
   v_schedule text;
   v_assigned_worker uuid := null;
 begin
@@ -1935,12 +1968,18 @@ begin
     raise exception 'عذراً، هذا الرقم محظور من إرسال طلبات جديدة. للاستفسار يرجى التواصل مع إدارة عون.';
   end if;
 
-  if coalesce(p_is_emergency, false) = true then
-    select coalesce(s.emergency_enabled, true) into v_emergency_enabled
-    from public.settings s where s.id = 1;
-    if v_emergency_enabled is not true then
-      raise exception 'خدمة الطوارئ متوقفة مؤقتاً في الوقت الحالي.';
-    end if;
+  select
+    coalesce(s.emergency_enabled, true),
+    coalesce(s.maintenance_mode, 'off')
+  into v_emergency_enabled, v_maintenance_mode
+  from public.settings s where s.id = 1;
+
+  if v_maintenance_mode in ('pause_orders', 'full') then
+    raise exception 'استقبال الطلبات الجديدة متوقف مؤقتاً في الوقت الحالي.';
+  end if;
+
+  if coalesce(p_is_emergency, false) = true and v_emergency_enabled is not true then
+    raise exception 'خدمة الطوارئ متوقفة مؤقتاً في الوقت الحالي.';
   end if;
 
   v_order_type := case when p_order_type = 'employee' then 'employee' else 'daily' end;

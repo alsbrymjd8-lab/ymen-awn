@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import {
   CheckCircle2,
+  Download,
   KeyRound,
   Link2,
   Loader2,
@@ -8,14 +9,27 @@ import {
   Phone,
   RotateCcw,
   Save,
+  ShieldAlert,
+  Smartphone,
   Wallet,
+  Wrench,
   Zap,
 } from 'lucide-react';
 import { isDemoMode } from '../../lib/supabase';
 import { dataAdapter, resetDemoPreviewState } from '../../services/dataService';
 import { useAppFeedback } from '../ui/AppFeedback';
-import type { AppSettings, CommissionType } from '../../types';
+import type {
+  AppSettings,
+  AppUpdateMode,
+  CommissionType,
+  MaintenanceMode,
+} from '../../types';
 import {
+  DEFAULT_APK_DOWNLOAD_URL,
+  DEFAULT_APP_LATEST_VERSION,
+  DEFAULT_APP_LATEST_VERSION_CODE,
+  DEFAULT_APP_MIN_SUPPORTED_VERSION_CODE,
+  DEFAULT_APP_UPDATE_MODE,
   DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_TYPE,
   DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_VALUE,
   DEFAULT_CUSTOMER_NORMAL_COMMISSION_TYPE,
@@ -25,6 +39,8 @@ import {
   DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD,
   DEFAULT_LOYALTY_DISCOUNT_CAP,
   DEFAULT_LOYALTY_ORDERS_THRESHOLD,
+  DEFAULT_MAINTENANCE_MESSAGE,
+  DEFAULT_MAINTENANCE_MODE,
   DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_TYPE,
   DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_VALUE,
 } from '../../utils/constants';
@@ -89,6 +105,33 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
     String(settings.inactivity_no_response_threshold ?? DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD)
   );
 
+  // إعدادات تحديثات تطبيق أندرويد (APK) ووضع الصيانة
+  const [appUpdateMode, setAppUpdateMode] = useState<AppUpdateMode>(
+    settings.app_update_mode ?? DEFAULT_APP_UPDATE_MODE
+  );
+  const [appLatestVersion, setAppLatestVersion] = useState(
+    settings.app_latest_version ?? DEFAULT_APP_LATEST_VERSION
+  );
+  const [appLatestVersionCode, setAppLatestVersionCode] = useState(
+    String(settings.app_latest_version_code ?? DEFAULT_APP_LATEST_VERSION_CODE)
+  );
+  const [appMinSupportedVersionCode, setAppMinSupportedVersionCode] = useState(
+    String(settings.app_min_supported_version_code ?? DEFAULT_APP_MIN_SUPPORTED_VERSION_CODE)
+  );
+  const [appUpdateUrl, setAppUpdateUrl] = useState(
+    settings.app_update_url?.trim() || DEFAULT_APK_DOWNLOAD_URL
+  );
+  const [appUpdateMessage, setAppUpdateMessage] = useState(
+    settings.app_update_message ?? ''
+  );
+
+  const [maintenanceMode, setMaintenanceMode] = useState<MaintenanceMode>(
+    settings.maintenance_mode ?? DEFAULT_MAINTENANCE_MODE
+  );
+  const [maintenanceMessage, setMaintenanceMessage] = useState(
+    settings.maintenance_message ?? ''
+  );
+
   const { showAlert, showToast } = useAppFeedback();
   const [newPassword, setNewPassword] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
@@ -150,6 +193,22 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
       return Number.isFinite(n) && n >= 1 ? n : fallback;
     };
 
+    const parsedLatestCode = Math.floor(Number(appLatestVersionCode));
+    const parsedMinCode = Math.floor(Number(appMinSupportedVersionCode));
+    if (!Number.isFinite(parsedLatestCode) || parsedLatestCode < 1) {
+      setErrorMsg('يرجى إدخال رقم نسخة (Version Code) صحيح يساوي 1 أو أكثر.');
+      return;
+    }
+    if (!Number.isFinite(parsedMinCode) || parsedMinCode < 1) {
+      setErrorMsg('يرجى إدخال حد أدنى للنسخة المدعومة يساوي 1 أو أكثر.');
+      return;
+    }
+    const cleanUpdateUrl = appUpdateUrl.trim() || DEFAULT_APK_DOWNLOAD_URL;
+    if (appUpdateMode !== 'none' && !/^https?:\/\//i.test(cleanUpdateUrl)) {
+      setErrorMsg('يرجى إدخال رابط تحميل مباشر صحيح يبدأ بـ https:// لتحديث التطبيق.');
+      return;
+    }
+
     setSaving(true);
     try {
       await dataAdapter.updateSettings({
@@ -193,6 +252,14 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
           inactivityThreshold,
           DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD
         ),
+        app_update_mode: appUpdateMode,
+        app_latest_version: appLatestVersion.trim() || DEFAULT_APP_LATEST_VERSION,
+        app_latest_version_code: parsedLatestCode,
+        app_min_supported_version_code: parsedMinCode,
+        app_update_url: cleanUpdateUrl,
+        app_update_message: appUpdateMessage.trim() || null,
+        maintenance_mode: maintenanceMode,
+        maintenance_message: maintenanceMessage.trim() || null,
       });
       setSavedMsg('تم حفظ الإعدادات.');
       await onRefresh();
@@ -543,6 +610,215 @@ export function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
             placeholder="https://github.com/.../releases/latest/download/awn.apk"
             className="w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-bg)] px-4 py-2.5 text-left text-xs outline-none"
           />
+        </div>
+
+        {/* قسم 1: تحديثات تطبيق أندرويد (APK) */}
+        <div className="space-y-3 rounded-2xl border border-sky-500/25 bg-[var(--surface-bg)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-black text-[var(--text-primary)]">
+              <Smartphone className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              <span>تحديثات تطبيق أندرويد (APK)</span>
+            </div>
+            <span className="rounded-full bg-sky-500/12 px-2.5 py-0.5 text-[10px] font-extrabold text-sky-700 dark:text-sky-300">
+              يظهر لمستخدمي APK فقط
+            </span>
+          </div>
+
+          <p className="text-[11px] leading-5 text-[var(--text-secondary)]">
+            يُقارَن رقم النسخة المثبّتة على هاتف المستخدم مع أحدث نسخة منشورة في GitHub Actions (Build Number).
+          </p>
+
+          <div>
+            <label className="mb-1.5 block text-[11px] font-bold text-[var(--text-secondary)]">
+              وضع إشعار التحديث
+            </label>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {(
+                [
+                  { value: 'none', label: 'لا يوجد تحديث' },
+                  { value: 'optional', label: 'تحديث اختياري' },
+                  { value: 'force', label: 'تحديث إجباري' },
+                ] as const
+              ).map((opt) => {
+                const active = appUpdateMode === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setAppUpdateMode(opt.value)}
+                    className={`rounded-xl border px-3 py-2 text-xs font-black transition ${
+                      active
+                        ? opt.value === 'force'
+                          ? 'border-[var(--brand-emergency)] bg-[var(--brand-emergency)] text-white shadow-xs'
+                          : opt.value === 'optional'
+                            ? 'border-sky-600 bg-sky-600 text-white shadow-xs'
+                            : 'border-[var(--brand-secondary)] bg-[var(--brand-secondary)] text-white shadow-xs'
+                        : 'border-[var(--border-soft)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:border-[var(--text-secondary)]/40'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                رقم أحدث نسخة (Version Code)
+              </label>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                dir="ltr"
+                value={appLatestVersionCode}
+                onChange={(e) => setAppLatestVersionCode(e.target.value)}
+                placeholder="21"
+                className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-left text-xs font-black outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                اسم الإصدار (مثال: 1.0.21)
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                value={appLatestVersion}
+                onChange={(e) => setAppLatestVersion(e.target.value)}
+                placeholder="1.0.21"
+                className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-left text-xs font-black outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+                الحد الأدنى المدعوم (اختياري)
+              </label>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                dir="ltr"
+                value={appMinSupportedVersionCode}
+                onChange={(e) => setAppMinSupportedVersionCode(e.target.value)}
+                placeholder="1"
+                className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-left text-xs font-black outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-[var(--text-secondary)]">
+              <Download className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+              <span>رابط التحميل المباشر للتحديث</span>
+            </label>
+            <input
+              type="url"
+              dir="ltr"
+              value={appUpdateUrl}
+              onChange={(e) => setAppUpdateUrl(e.target.value)}
+              placeholder={DEFAULT_APK_DOWNLOAD_URL}
+              className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-left text-xs font-semibold outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+              رسالة التحديث للمستخدم (أبرز الإضافات والتحسينات)
+            </label>
+            <textarea
+              rows={2}
+              value={appUpdateMessage}
+              onChange={(e) => setAppUpdateMessage(e.target.value)}
+              placeholder="مثال: تحسين سرعة إرسال الطلبات، إصلاح شريط الحالة، وتحسينات بصرية في واجهة البداية."
+              className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs leading-5 outline-none"
+            />
+          </div>
+        </div>
+
+        {/* قسم 2: وضع الصيانة */}
+        <div
+          className={`space-y-3 rounded-2xl border p-4 ${
+            maintenanceMode === 'full'
+              ? 'border-[var(--brand-emergency)]/45 bg-[var(--brand-emergency-soft)]/50'
+              : maintenanceMode === 'pause_orders'
+                ? 'border-amber-500/40 bg-amber-500/8'
+                : 'border-[var(--border-soft)] bg-[var(--surface-bg)]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-black text-[var(--text-primary)]">
+              <Wrench className="h-4 w-4 text-[var(--brand-primary)] dark:text-[var(--brand-accent)]" />
+              <span>وضع الصيانة</span>
+            </div>
+            {maintenanceMode !== 'off' && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                  maintenanceMode === 'full'
+                    ? 'bg-[var(--brand-emergency)] text-white'
+                    : 'bg-amber-500 text-white'
+                }`}
+              >
+                <ShieldAlert className="h-3 w-3" />
+                <span>
+                  {maintenanceMode === 'full'
+                    ? 'صيانة شاملة مفعّلة'
+                    : 'إيقاف الطلبات الجديدة مفعّل'}
+                </span>
+              </span>
+            )}
+          </div>
+
+          <p className="text-[11px] leading-5 text-[var(--text-secondary)]">
+            لوحة الإدارة (/admin) تبقى عاملة دائماً في جميع الأوضاع حتى تتمكن من إلغاء الصيانة في أي وقت.
+          </p>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {(
+              [
+                { value: 'off', label: 'يعمل بشكل طبيعي' },
+                { value: 'pause_orders', label: 'إيقاف الطلبات الجديدة فقط' },
+                { value: 'full', label: 'صيانة شاملة للتطبيق' },
+              ] as const
+            ).map((opt) => {
+              const active = maintenanceMode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setMaintenanceMode(opt.value)}
+                  className={`rounded-xl border px-3 py-2 text-xs font-black transition ${
+                    active
+                      ? opt.value === 'full'
+                        ? 'border-[var(--brand-emergency)] bg-[var(--brand-emergency)] text-white shadow-xs'
+                        : opt.value === 'pause_orders'
+                          ? 'border-amber-600 bg-amber-600 text-white shadow-xs'
+                          : 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                      : 'border-[var(--border-soft)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:border-[var(--text-secondary)]/40'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-bold text-[var(--text-secondary)]">
+              رسالة الصيانة الظاهرة للمستخدمين (يُستخدم نص افتراضي لطيف إن تُركت فارغة)
+            </label>
+            <textarea
+              rows={2}
+              value={maintenanceMessage}
+              onChange={(e) => setMaintenanceMessage(e.target.value)}
+              placeholder={DEFAULT_MAINTENANCE_MESSAGE}
+              className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 text-xs leading-5 outline-none"
+            />
+          </div>
         </div>
 
         <button

@@ -98,6 +98,9 @@ export interface Trade {
   sort_order: number;
 }
 
+export type AppUpdateMode = 'none' | 'optional' | 'force';
+export type MaintenanceMode = 'off' | 'pause_orders' | 'full';
+
 // ---------------- Settings (singleton id=1) ----------------
 
 export interface AppSettings {
@@ -124,6 +127,14 @@ export interface AppSettings {
   loyalty_orders_threshold?: number;
   loyalty_discount_cap?: number;
   inactivity_no_response_threshold?: number;
+  app_latest_version?: string;
+  app_latest_version_code?: number;
+  app_min_supported_version_code?: number;
+  app_update_mode?: AppUpdateMode;
+  app_update_message?: string | null;
+  app_update_url?: string;
+  maintenance_mode?: MaintenanceMode;
+  maintenance_message?: string | null;
   updated_at: string;
 }
 

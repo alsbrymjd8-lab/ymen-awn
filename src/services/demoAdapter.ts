@@ -56,6 +56,11 @@ import {
 } from '../utils/authIdentity';
 import { checkChatMessageContent } from '../utils/chatFilter';
 import {
+  DEFAULT_APK_DOWNLOAD_URL,
+  DEFAULT_APP_LATEST_VERSION,
+  DEFAULT_APP_LATEST_VERSION_CODE,
+  DEFAULT_APP_MIN_SUPPORTED_VERSION_CODE,
+  DEFAULT_APP_UPDATE_MODE,
   DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_TYPE,
   DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_VALUE,
   DEFAULT_CUSTOMER_NORMAL_COMMISSION_TYPE,
@@ -65,6 +70,8 @@ import {
   DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD,
   DEFAULT_LOYALTY_DISCOUNT_CAP,
   DEFAULT_LOYALTY_ORDERS_THRESHOLD,
+  DEFAULT_MAINTENANCE_MODE,
+  DEFAULT_PAUSE_ORDERS_MESSAGE,
   DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_TYPE,
   DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_VALUE,
   MAX_WORKER_BIO_LENGTH,
@@ -286,6 +293,38 @@ function migrateDemoState(state: DemoDatabaseState): boolean {
   }
   if (s.inactivity_no_response_threshold === undefined) {
     s.inactivity_no_response_threshold = DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD;
+    changed = true;
+  }
+  if (!s.app_latest_version) {
+    s.app_latest_version = DEFAULT_APP_LATEST_VERSION;
+    changed = true;
+  }
+  if (s.app_latest_version_code === undefined) {
+    s.app_latest_version_code = DEFAULT_APP_LATEST_VERSION_CODE;
+    changed = true;
+  }
+  if (s.app_min_supported_version_code === undefined) {
+    s.app_min_supported_version_code = DEFAULT_APP_MIN_SUPPORTED_VERSION_CODE;
+    changed = true;
+  }
+  if (!s.app_update_mode) {
+    s.app_update_mode = DEFAULT_APP_UPDATE_MODE;
+    changed = true;
+  }
+  if (s.app_update_message === undefined) {
+    s.app_update_message = null;
+    changed = true;
+  }
+  if (!s.app_update_url) {
+    s.app_update_url = DEFAULT_APK_DOWNLOAD_URL;
+    changed = true;
+  }
+  if (!s.maintenance_mode) {
+    s.maintenance_mode = DEFAULT_MAINTENANCE_MODE;
+    changed = true;
+  }
+  if (s.maintenance_message === undefined) {
+    s.maintenance_message = null;
     changed = true;
   }
 
@@ -1026,6 +1065,15 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
     ) {
       throw new Error(
         'عذراً، هذا الرقم محظور من إرسال طلبات جديدة. للاستفسار يرجى التواصل مع إدارة عون.'
+      );
+    }
+
+    if (
+      state.settings.maintenance_mode === 'pause_orders' ||
+      state.settings.maintenance_mode === 'full'
+    ) {
+      throw new Error(
+        state.settings.maintenance_message?.trim() || DEFAULT_PAUSE_ORDERS_MESSAGE
       );
     }
 

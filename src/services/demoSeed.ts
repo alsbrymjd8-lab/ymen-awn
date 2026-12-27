@@ -207,6 +207,15 @@ export const DEMO_SETTINGS: AppSettings = {
   loyalty_orders_threshold: 3,
   loyalty_discount_cap: 2500,
   inactivity_no_response_threshold: 4,
+  app_latest_version: '1.0.0',
+  app_latest_version_code: 1,
+  app_min_supported_version_code: 1,
+  app_update_mode: 'none',
+  app_update_message: null,
+  app_update_url:
+    'https://github.com/alsbrymjd8-lab/ymen-awn/releases/download/latest/awn.apk',
+  maintenance_mode: 'off',
+  maintenance_message: null,
   updated_at: nowIso(24),
 };
 

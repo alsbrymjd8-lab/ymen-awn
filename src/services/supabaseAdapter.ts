@@ -57,6 +57,11 @@ import {
   ALLOWED_CERTIFICATE_MIME_TYPES,
   ALLOWED_IMAGE_MIME_TYPES,
   ALLOWED_PDF_MIME_TYPES,
+  DEFAULT_APK_DOWNLOAD_URL,
+  DEFAULT_APP_LATEST_VERSION,
+  DEFAULT_APP_LATEST_VERSION_CODE,
+  DEFAULT_APP_MIN_SUPPORTED_VERSION_CODE,
+  DEFAULT_APP_UPDATE_MODE,
   DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_TYPE,
   DEFAULT_CUSTOMER_EMERGENCY_COMMISSION_VALUE,
   DEFAULT_CUSTOMER_NORMAL_COMMISSION_TYPE,
@@ -66,6 +71,8 @@ import {
   DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD,
   DEFAULT_LOYALTY_DISCOUNT_CAP,
   DEFAULT_LOYALTY_ORDERS_THRESHOLD,
+  DEFAULT_MAINTENANCE_MODE,
+  DEFAULT_PAUSE_ORDERS_MESSAGE,
   DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_TYPE,
   DEFAULT_WORKER_NO_DASHBOARD_COMMISSION_VALUE,
   MAX_UPLOAD_FILE_BYTES,
@@ -134,6 +141,37 @@ function normalizeSettingsRow(row: Record<string, unknown>): AppSettings {
     inactivity_no_response_threshold:
       toNumOrNull(row.inactivity_no_response_threshold) ??
       DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD,
+    app_latest_version:
+      typeof row.app_latest_version === 'string' && row.app_latest_version.trim()
+        ? row.app_latest_version.trim()
+        : DEFAULT_APP_LATEST_VERSION,
+    app_latest_version_code: Math.max(
+      1,
+      Math.floor(toNumOrNull(row.app_latest_version_code) ?? DEFAULT_APP_LATEST_VERSION_CODE)
+    ),
+    app_min_supported_version_code: Math.max(
+      1,
+      Math.floor(
+        toNumOrNull(row.app_min_supported_version_code) ??
+          DEFAULT_APP_MIN_SUPPORTED_VERSION_CODE
+      )
+    ),
+    app_update_mode:
+      row.app_update_mode === 'optional' || row.app_update_mode === 'force'
+        ? row.app_update_mode
+        : DEFAULT_APP_UPDATE_MODE,
+    app_update_message:
+      typeof row.app_update_message === 'string' ? row.app_update_message : null,
+    app_update_url:
+      typeof row.app_update_url === 'string' && row.app_update_url.trim()
+        ? row.app_update_url.trim()
+        : DEFAULT_APK_DOWNLOAD_URL,
+    maintenance_mode:
+      row.maintenance_mode === 'pause_orders' || row.maintenance_mode === 'full'
+        ? row.maintenance_mode
+        : DEFAULT_MAINTENANCE_MODE,
+    maintenance_message:
+      typeof row.maintenance_message === 'string' ? row.maintenance_message : null,
   };
 }
 
@@ -548,6 +586,16 @@ export const supabaseAdapter: DataAdapter = {
   // ---------------- Public / Customer Orders & RPCs ----------------
   async createOrder(input: CreateOrderV2Input): Promise<CreatedOrderReceipt> {
     const client = requireSupabase();
+    const currentSettings = await this.getSettings();
+    if (
+      currentSettings.maintenance_mode === 'pause_orders' ||
+      currentSettings.maintenance_mode === 'full'
+    ) {
+      throw new Error(
+        currentSettings.maintenance_message?.trim() || DEFAULT_PAUSE_ORDERS_MESSAGE
+      );
+    }
+
     const orderPhotoPath = await uploadToPrivateBucket(
       'order-files',
       'orders',

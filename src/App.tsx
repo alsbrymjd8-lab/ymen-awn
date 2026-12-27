@@ -2,19 +2,24 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { AppUpdateModal } from './components/AppUpdateModal';
 import { BottomNav } from './components/BottomNav';
 import { DemoPreviewBanner } from './components/DemoPreviewBanner';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
+import { MaintenanceScreen } from './components/MaintenanceScreen';
 import { OfflineBanner } from './components/OfflineBanner';
+import { PauseOrdersBanner } from './components/PauseOrdersBanner';
 import { RoleGate } from './components/RoleGate';
 import { ThemeProvider } from './context/ThemeContext';
 import { AppFeedbackProvider } from './components/ui/AppFeedback';
+import { usePlatformSettings } from './hooks/usePlatformSettings';
 import { HomePage } from './pages/HomePage';
 import { MyOrdersPage } from './pages/MyOrdersPage';
 import { OrderPage } from './pages/OrderPage';
 import { ServicesPage } from './pages/ServicesPage';
 import { dataAdapter } from './services/dataService';
+import { getAdminPreviewSession } from './utils/adminPreviewSession';
 import {
   getSelectedRole,
   isAdminRoute,
@@ -170,6 +175,9 @@ function AppShell() {
   const [selectedRole, setSelectedRoleState] = useState<SelectedRole | null>(() =>
     getSelectedRole()
   );
+  const isAdminPath = isAdminRoute(location.pathname);
+  const isAgentPath = isAgentRoute(location.pathname);
+  const platformSettings = usePlatformSettings(!isAdminPath && !isAgentPath);
 
   useEffect(() => {
     const syncRole = () => setSelectedRoleState(getSelectedRole());
@@ -181,25 +189,23 @@ function AppShell() {
     syncPreviewAppMode(location.search);
   }, [location.search]);
 
-  // 1) جميع مسارات مقدّم الخدمة معزولة بالكامل داخل WorkerShell
-  if (isWorkerRoute(location.pathname)) {
+  // 1) جميع مسارات لوحة الإدارة معزولة تماماً وتبقى عاملة دائماً حتى أثناء الصيانة أو التحديث الإجباري
+  if (isAdminPath) {
     return (
       <Suspense fallback={<PortalLoadingFallback />}>
-        <WorkerShell>
+        <AdminShell>
           <Routes>
-            <Route path="/register-worker" element={<RegisterWorkerPage />} />
-            <Route path="/register-worker/*" element={<Navigate to="/register-worker" replace />} />
-            <Route path="/worker/login" element={<WorkerLoginPage />} />
-            <Route path="/worker" element={<WorkerDashboardPage />} />
-            <Route path="/worker/*" element={<Navigate to="/worker" replace />} />
+            <Route path="/admin/login" element={<AdminLoginPage />} />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin/*" element={<Navigate to="/admin?tab=dashboard" replace />} />
           </Routes>
-        </WorkerShell>
+        </AdminShell>
       </Suspense>
     );
   }
 
   // 1.5) جميع مسارات المناديب الميدانيين معزولة بالكامل داخل AgentShell
-  if (isAgentRoute(location.pathname)) {
+  if (isAgentPath) {
     return (
       <Suspense fallback={<PortalLoadingFallback />}>
         <AgentShell>
@@ -213,19 +219,32 @@ function AppShell() {
     );
   }
 
-  // 1.75) جميع مسارات لوحة الإدارة معزولة بالكامل داخل AdminShell
-  if (isAdminRoute(location.pathname)) {
+  // 1.75) جميع مسارات مقدّم الخدمة معزولة بالكامل داخل WorkerShell
+  if (isWorkerRoute(location.pathname)) {
+    const isAdminPreviewWorker = getAdminPreviewSession() !== null;
+    if (!isAdminPreviewWorker && platformSettings?.maintenance_mode === 'full') {
+      return <MaintenanceScreen settings={platformSettings} />;
+    }
+
     return (
       <Suspense fallback={<PortalLoadingFallback />}>
-        <AdminShell>
+        <WorkerShell>
           <Routes>
-            <Route path="/admin/login" element={<AdminLoginPage />} />
-            <Route path="/admin" element={<AdminPage />} />
-            <Route path="/admin/*" element={<Navigate to="/admin?tab=dashboard" replace />} />
+            <Route path="/register-worker" element={<RegisterWorkerPage />} />
+            <Route path="/register-worker/*" element={<Navigate to="/register-worker" replace />} />
+            <Route path="/worker/login" element={<WorkerLoginPage />} />
+            <Route path="/worker" element={<WorkerDashboardPage />} />
+            <Route path="/worker/*" element={<Navigate to="/worker" replace />} />
           </Routes>
-        </AdminShell>
+        </WorkerShell>
+        <AppUpdateModal settings={isAdminPreviewWorker ? null : platformSettings} />
       </Suspense>
     );
+  }
+
+  // وضع الصيانة الشاملة على مسارات العميل وبداية التطبيق (لا يشمل /admin)
+  if (platformSettings?.maintenance_mode === 'full') {
+    return <MaintenanceScreen settings={platformSettings} />;
   }
 
   // 2) شاشة اختيار الدور (APK فقط أو عند وجود ?preview_app=1)
@@ -243,6 +262,7 @@ function AppShell() {
         <main className="flex w-full min-w-0 max-w-full flex-1 flex-col overflow-x-clip">
           <RoleGate onSelectRole={() => setSelectedRoleState(getSelectedRole())} />
         </main>
+        <AppUpdateModal settings={platformSettings} />
       </div>
     );
   }
@@ -250,7 +270,12 @@ function AppShell() {
   // 3) عند إعادة فتح APK (أو جلسة ?preview_app=1) بدور محفوظ = 'worker':
   //    توجيه فوري إلى /worker أو /worker/login دون عرض واجهة العميل أبداً.
   if (shouldRedirectWorkerFromHome(location.pathname, location.search, selectedRole)) {
-    return <WorkerHomeRedirect />;
+    return (
+      <>
+        <WorkerHomeRedirect />
+        <AppUpdateModal settings={platformSettings} />
+      </>
+    );
   }
 
   // 4) واجهة العميل الرئيسية فقط (قسم الحرفيين والمناديب والإدارة جميعها معزولة في أغلفة مستقلة)
@@ -258,6 +283,7 @@ function AppShell() {
     <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--surface-bg)] text-[var(--text-primary)]">
       <OfflineBanner />
       <DemoPreviewBanner />
+      <PauseOrdersBanner settings={platformSettings} />
       <Header />
       <main className="w-full min-w-0 max-w-full flex-1 overflow-x-clip">
         <Routes>
@@ -286,6 +312,7 @@ function AppShell() {
       </main>
       <Footer />
       <BottomNav />
+      <AppUpdateModal settings={platformSettings} />
     </div>
   );
 }

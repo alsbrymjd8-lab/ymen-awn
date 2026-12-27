@@ -25,6 +25,19 @@ export const DEFAULT_LOYALTY_DISCOUNT_CAP = 2500;
 export const DEFAULT_INACTIVITY_NO_RESPONSE_THRESHOLD = 4;
 export const MAX_ACTIVE_WORKER_WARNINGS_BEFORE_SUSPEND = 3;
 
+/** القيم الافتراضية لتحديثات تطبيق أندرويد (APK) ووضع الصيانة. */
+export const DEFAULT_APK_DOWNLOAD_URL =
+  'https://github.com/alsbrymjd8-lab/ymen-awn/releases/download/latest/awn.apk';
+export const DEFAULT_APP_LATEST_VERSION = '1.0.0';
+export const DEFAULT_APP_LATEST_VERSION_CODE = 1;
+export const DEFAULT_APP_MIN_SUPPORTED_VERSION_CODE = 1;
+export const DEFAULT_APP_UPDATE_MODE = 'none' as const;
+export const DEFAULT_MAINTENANCE_MODE = 'off' as const;
+export const DEFAULT_MAINTENANCE_MESSAGE =
+  'نقوم حالياً بأعمال صيانة وتطوير لتحسين تجربتكم في «عون». سنعود للعمل خلال وقت قصير.';
+export const DEFAULT_PAUSE_ORDERS_MESSAGE =
+  'استقبال الطلبات الجديدة متوقف مؤقتاً في الوقت الحالي. الطلبات القائمة والمحادثات مستمرة بشكل طبيعي.';
+
 /** حدود الرفع وصيغ الملفات المسموحة. */
 export const MAX_UPLOAD_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const ALLOWED_IMAGE_MIME_TYPES = [
