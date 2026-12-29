@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Bell, CheckCircle2, Loader2, Send } from 'lucide-react';
 import { dataAdapter } from '../../services/dataService';
-import { useAppFeedback } from '../ui/AppFeedback';
+import { useAppFeedback } from '../../context/app-feedback-context';
 import type { District, OrderRecord, Trade, WorkerRecord } from '../../types';
 
 interface NotificationsTabProps {

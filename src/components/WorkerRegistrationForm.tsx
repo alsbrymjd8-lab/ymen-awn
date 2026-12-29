@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { DefaultAvatar } from './DefaultAvatar';
 import { TradeAccordionPicker } from './TradeAccordionPicker';
-import { useAppFeedback } from './ui/AppFeedback';
+import { useAppFeedback } from '../context/app-feedback-context';
 import { readFormDraft, useFormDraft } from '../hooks/useFormDraft';
 import { dataAdapter } from '../services/dataService';
 import type {

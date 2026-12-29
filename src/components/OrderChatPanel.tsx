@@ -9,7 +9,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { dataAdapter } from '../services/dataService';
-import { useAppFeedback } from './ui/AppFeedback';
+import { useAppFeedback } from '../context/app-feedback-context';
 import type { OrderMessageRecord } from '../types';
 
 export interface OrderChatPanelProps {

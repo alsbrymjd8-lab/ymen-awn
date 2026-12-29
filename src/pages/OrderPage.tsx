@@ -23,7 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { TradeAccordionPicker } from '../components/TradeAccordionPicker';
-import { useAppFeedback } from '../components/ui/AppFeedback';
+import { useAppFeedback } from '../context/app-feedback-context';
 import { readFormDraft, useFormDraft } from '../hooks/useFormDraft';
 import { dataAdapter } from '../services/dataService';
 import type {

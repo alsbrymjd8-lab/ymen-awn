@@ -1,7 +1,5 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -9,6 +7,10 @@ import {
   type ReactNode,
 } from 'react';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import {
+  AppFeedbackContext,
+  type AppFeedbackContextValue,
+} from '../../context/app-feedback-context';
 
 interface AlertItem {
   id: number;
@@ -19,11 +21,6 @@ interface AlertItem {
 interface ToastItem {
   id: number;
   message: string;
-}
-
-interface AppFeedbackContextValue {
-  showAlert: (message: string, title?: string) => void;
-  showToast: (message: string) => void;
 }
 
 const DEFAULT_ALERT_TITLE = 'تنبيه';
@@ -94,17 +91,6 @@ function sanitizeUserAlertMessage(raw: string): string {
 
   return trimmed;
 }
-
-const noopFeedback: AppFeedbackContextValue = {
-  showAlert: (message, title) => {
-    console.warn('[Awn Feedback] Provider missing for alert:', title ?? DEFAULT_ALERT_TITLE, message);
-  },
-  showToast: (message) => {
-    console.warn('[Awn Feedback] Provider missing for toast:', message);
-  },
-};
-
-const AppFeedbackContext = createContext<AppFeedbackContextValue>(noopFeedback);
 
 export function AppFeedbackProvider({ children }: { children: ReactNode }) {
   const [alertQueue, setAlertQueue] = useState<AlertItem[]>([]);
@@ -182,14 +168,14 @@ export function AppFeedbackProvider({ children }: { children: ReactNode }) {
     <AppFeedbackContext.Provider value={value}>
       {children}
 
-      {/* إشعار نجاح عائم فوق الشريط السفلي ويختفي تلقائياً بعد 3 ثوانٍ */}
+      {/* إشعار نجاح عائم ثابت فوق الشريط السفلي (لا يدفع عناصر الصفحة) */}
       {toast && (
         <div
           key={toast.id}
           dir="rtl"
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed inset-x-0 bottom-[calc(6rem+env(safe-area-inset-bottom,0px))] z-[90] flex justify-center px-4 md:bottom-6"
+          className="pointer-events-none fixed inset-x-0 bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] z-[90] flex justify-center px-4 lg:bottom-6"
         >
           <div className="animate-fade-up flex max-w-[min(100%,26rem)] items-center gap-2 rounded-2xl border border-emerald-500/35 bg-[var(--surface-elevated)] px-4 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-[var(--shadow-float)]">
             <CheckCircle2
@@ -244,8 +230,4 @@ export function AppFeedbackProvider({ children }: { children: ReactNode }) {
       )}
     </AppFeedbackContext.Provider>
   );
-}
-
-export function useAppFeedback(): AppFeedbackContextValue {
-  return useContext(AppFeedbackContext);
 }

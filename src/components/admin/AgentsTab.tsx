@@ -15,7 +15,7 @@ import {
 import { DefaultAvatar } from '../DefaultAvatar';
 import { isDemoMode } from '../../lib/supabase';
 import { dataAdapter } from '../../services/dataService';
-import { useAppFeedback } from '../ui/AppFeedback';
+import { useAppFeedback } from '../../context/app-feedback-context';
 import type { Profile, WorkerGender, WorkerRecord } from '../../types';
 import { normalizeArabic } from '../../utils/arabicSearch';
 import {

@@ -11,7 +11,7 @@ import {
   Search,
 } from 'lucide-react';
 import { CustomerOrderCard } from '../components/CustomerOrderCard';
-import { useAppFeedback } from '../components/ui/AppFeedback';
+import { useAppFeedback } from '../context/app-feedback-context';
 import { isDemoMode } from '../lib/supabase';
 import { dataAdapter } from '../services/dataService';
 import type { AppSettings, CustomerOrderTrackingView } from '../types';
@@ -66,64 +66,67 @@ export function MyOrdersPage() {
   const [lookupPhone, setLookupPhone] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
   const { showAlert, showToast } = useAppFeedback();
-  const [lookupError, setLookupErrorRaw] = useState('');
-  const [lookupSuccess, setLookupSuccessRaw] = useState('');
   const setLookupError = useCallback(
     (msg: string) => {
-      setLookupErrorRaw(msg);
       if (msg) showAlert(msg);
     },
     [showAlert]
   );
   const setLookupSuccess = useCallback(
     (msg: string) => {
-      setLookupSuccessRaw(msg);
       if (msg) showToast(msg);
     },
     [showToast]
   );
 
-  const loadAllSavedOrders = useCallback(async (isManual = false) => {
-    if (isManual) setRefreshing(true);
-    setLoadError('');
-    try {
-      const [loadedSettings] = await Promise.all([dataAdapter.getSettings()]);
-      setSettings(loadedSettings);
+  const loadAllSavedOrders = useCallback(
+    async (opts: boolean | { manual?: boolean; silent?: boolean } = false) => {
+      const isManual = typeof opts === 'boolean' ? opts : Boolean(opts.manual);
+      const isSilent = typeof opts === 'object' && Boolean(opts.silent);
+      if (isManual && !isSilent) setRefreshing(true);
+      if (!isSilent) setLoadError('');
+      try {
+        const [loadedSettings] = await Promise.all([dataAdapter.getSettings()]);
+        setSettings(loadedSettings);
 
-      const savedRefs = readSavedCustomerOrders();
-      if (savedRefs.length === 0) {
-        setEntries([]);
-        return;
+        const savedRefs = readSavedCustomerOrders();
+        if (savedRefs.length === 0) {
+          setEntries([]);
+          return;
+        }
+
+        const results = await Promise.all(
+          savedRefs.map(async (ref) => {
+            try {
+              const view = await dataAdapter.getOrderForCustomer(
+                ref.order_code,
+                ref.tracking_token,
+                ref.phone
+              );
+              return view ? { ref, view } : null;
+            } catch {
+              return null;
+            }
+          })
+        );
+
+        setEntries(results.filter((item): item is LoadedOrderEntry => item !== null));
+      } catch (err) {
+        if (!isSilent) {
+          setLoadError(
+            toArabicNetworkErrorMessage(
+              err,
+              'تعذّر تحديث الطلبات حالياً، يرجى التحقق من اتصال الإنترنت والمحاولة مجدداً.'
+            )
+          );
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-
-      const results = await Promise.all(
-        savedRefs.map(async (ref) => {
-          try {
-            const view = await dataAdapter.getOrderForCustomer(
-              ref.order_code,
-              ref.tracking_token,
-              ref.phone
-            );
-            return view ? { ref, view } : null;
-          } catch {
-            return null;
-          }
-        })
-      );
-
-      setEntries(results.filter((item): item is LoadedOrderEntry => item !== null));
-    } catch (err) {
-      setLoadError(
-        toArabicNetworkErrorMessage(
-          err,
-          'تعذّر تحديث الطلبات حالياً، يرجى التحقق من اتصال الإنترنت والمحاولة مجدداً.'
-        )
-      );
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     let active = true;
@@ -205,17 +208,21 @@ export function MyOrdersPage() {
         return;
       }
 
-      saveCustomerOrderRef({
+      const newRef: SavedCustomerOrderRef = {
         order_code: view.order_code,
         tracking_token: token,
         phone: normalizedPhone,
         created_at: view.created_at,
-      });
+      };
+      saveCustomerOrderRef(newRef);
+      setEntries((prev) => [
+        { ref: newRef, view },
+        ...prev.filter((item) => item.view.order_code !== view.order_code),
+      ]);
       setLookupCode('');
       setLookupToken('');
       setLookupPhone('');
       setLookupSuccess(`تمت إضافة الطلب ${view.order_code} إلى قائمتك على هذا الجهاز.`);
-      await loadAllSavedOrders();
     } catch (err) {
       setLookupError(
         toArabicNetworkErrorMessage(err, 'تعذّر البحث عن الطلب حالياً، يرجى المحاولة مجدداً.')
@@ -242,6 +249,19 @@ export function MyOrdersPage() {
     removeCustomerOrderRef(orderCode);
     setEntries((prev) => prev.filter((item) => item.view.order_code !== orderCode));
   };
+
+  const handlePatchOrderView = useCallback(
+    (orderCode: string, patch: Partial<CustomerOrderTrackingView>) => {
+      setEntries((prev) =>
+        prev.map((item) =>
+          item.view.order_code === orderCode
+            ? { ...item, view: { ...item.view, ...patch } }
+            : item
+        )
+      );
+    },
+    []
+  );
 
   const supportPhone = settings.whatsapp_number || '774347612';
   const createdWhatsAppUrl = navState?.newlyCreatedOrderCode
@@ -383,17 +403,6 @@ export function MyOrdersPage() {
           </div>
         </form>
 
-        {lookupError && (
-          <p className="mt-2.5 text-xs font-bold text-[var(--brand-emergency)]">
-            {lookupError}
-          </p>
-        )}
-        {lookupSuccess && (
-          <p className="mt-2.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-            {lookupSuccess}
-          </p>
-        )}
-
         {isDemoMode && (
           <p className="mt-2.5 text-[11px] font-medium leading-5 text-[var(--text-secondary)]">
             للتجربة المحلية: رقم الطلب{' '}
@@ -466,7 +475,8 @@ export function MyOrdersPage() {
                 orderRef={entry.ref}
                 view={entry.view}
                 settings={settings}
-                onRefresh={() => loadAllSavedOrders(true)}
+                onRefresh={() => loadAllSavedOrders({ silent: true })}
+                onPatchView={handlePatchOrderView}
                 onRemoveLocal={handleRemoveLocal}
               />
             </div>

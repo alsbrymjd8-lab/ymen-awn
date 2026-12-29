@@ -2179,130 +2179,134 @@ begin
     return null;
   end if;
 
-  select jsonb_build_object(
-    'order_code', o.order_code,
-    'order_type', o.order_type,
-    'status', o.status,
-    'trade_id', o.trade_id,
-    'trade_name', t.name,
-    'custom_trade_text', o.custom_trade_text,
-    'governorate_id', o.governorate_id,
-    'governorate_name', g.name,
-    'district_id', o.district_id,
-    'district_name', d.name,
-    'custom_area_text', o.custom_area_text,
-    'preferred_worker_id', case
-      when o.order_type = 'daily' and o.status = 'completed' and o.assigned_worker_id is not null then o.assigned_worker_id
-      else null
-    end,
-    'preferred_time', o.preferred_time,
-    'preferred_time_mode', o.preferred_time_mode,
-    'preferred_date', o.preferred_date,
-    'preferred_time_manual', o.preferred_time_manual,
-    'preferred_time_note', o.preferred_time_note,
-    'is_remote_service', o.is_remote_service,
-    'preferred_worker_gender', o.preferred_worker_gender,
-    'is_emergency', o.is_emergency,
-    'final_price', o.final_price,
-    'scheduled_at_note', o.scheduled_at_note,
-    'proposed_worker_schedule', o.proposed_worker_schedule,
-    'disclaimer_accepted', o.disclaimer_accepted,
-    'payment_verified', o.payment_verified,
-    'payment_rejection_reason', o.payment_rejection_reason,
-    'payment_rejected_at', o.payment_rejected_at,
-    'loyalty_discount_applied', o.loyalty_discount_applied,
-    'loyalty_discount_amount', o.loyalty_discount_amount,
-    'worker_first_name', case
-      when o.order_type = 'employee' and not (o.payment_verified = true and o.cv_unlocked_after_payment = true) then null
-      when w.id is not null then split_part(btrim(w.full_name), ' ', 1)
-      else null
-    end,
-    'worker_general_area', case
-      when o.order_type = 'employee' and not (o.payment_verified = true and o.cv_unlocked_after_payment = true) then null
-      when w.id is not null then trim(both ' — ' from concat_ws(' — ', wg.name, coalesce(wd.name, w.custom_area_text)))
-      else null
-    end,
-    'worker_badge', case
-      when o.order_type = 'daily' and w.id is not null then
-        public.compute_worker_badge_json(
-          w.status,
-          w.completed_orders_count,
-          w.avg_rating,
-          exists (
-            select 1 from public.worker_warnings ww
-            where ww.order_id = o.id and ww.is_active = true
-          )
-        )
-      else null
-    end,
-    'unread_messages_count', case
-      when o.order_type = 'daily' then (
-        select count(*)::int
-        from public.order_messages m
-        where m.order_id = o.id
-          and m.is_read_by_customer = false
-          and m.sender_role <> 'customer'
-      )
-      else 0
-    end,
-    'company_name', o.company_name,
-    'requested_job_title', o.requested_job_title,
-    'requested_specialization', o.requested_specialization,
-    'requested_work_schedule', o.requested_work_schedule,
-    'agreed_salary', o.agreed_salary,
-    'work_location_text', o.work_location_text,
-    'cv_unlocked_after_payment', o.cv_unlocked_after_payment,
-    'no_refund_policy_accepted', o.no_refund_policy_accepted,
-    'cv_mode', case when o.order_type = 'employee' and w.id is not null then w.cv_mode else null end,
-    'has_cv_pdf', (o.order_type = 'employee' and w.id is not null and nullif(btrim(coalesce(w.cv_path, '')), '') is not null),
-    'cv_ready_for_delivery', (o.order_type = 'employee' and o.payment_verified = true and o.cv_unlocked_after_payment = true),
-    'employee_summary', case
-      when o.order_type = 'employee' and w.id is not null then
-        jsonb_build_object(
-          'employee_code', w.employee_code,
-          'job_title', w.job_title,
-          'specialization', w.specialization,
-          'experience_years', w.experience_years,
-          'education_degree', w.education_degree,
-          'education_institution', w.education_institution,
-          'work_schedule_type', w.work_schedule_type,
-          'employee_skills', w.employee_skills,
-          'gender', w.gender,
-          'cv_mode', w.cv_mode,
-          'has_cv_pdf', (nullif(btrim(coalesce(w.cv_path, '')), '') is not null),
-          'cv_statement', case
-            when w.cv_statement is null then null
-            else jsonb_build_object(
-              'summary', w.cv_statement->'summary',
-              'work_experiences', coalesce(w.cv_statement->'work_experiences', '[]'::jsonb),
-              'courses', coalesce(w.cv_statement->'courses', '[]'::jsonb),
-              'languages', coalesce(w.cv_statement->'languages', '[]'::jsonb)
+  select (
+    jsonb_build_object(
+      'order_code', o.order_code,
+      'order_type', o.order_type,
+      'status', o.status,
+      'trade_id', o.trade_id,
+      'trade_name', t.name,
+      'custom_trade_text', o.custom_trade_text,
+      'governorate_id', o.governorate_id,
+      'governorate_name', g.name,
+      'district_id', o.district_id,
+      'district_name', d.name,
+      'custom_area_text', o.custom_area_text,
+      'preferred_worker_id', case
+        when o.order_type = 'daily' and o.status = 'completed' and o.assigned_worker_id is not null then o.assigned_worker_id
+        else null
+      end,
+      'preferred_time', o.preferred_time,
+      'preferred_time_mode', o.preferred_time_mode,
+      'preferred_date', o.preferred_date,
+      'preferred_time_manual', o.preferred_time_manual,
+      'preferred_time_note', o.preferred_time_note,
+      'is_remote_service', o.is_remote_service,
+      'preferred_worker_gender', o.preferred_worker_gender,
+      'is_emergency', o.is_emergency,
+      'final_price', o.final_price,
+      'scheduled_at_note', o.scheduled_at_note,
+      'proposed_worker_schedule', o.proposed_worker_schedule,
+      'disclaimer_accepted', o.disclaimer_accepted,
+      'payment_verified', o.payment_verified,
+      'payment_rejection_reason', o.payment_rejection_reason,
+      'payment_rejected_at', o.payment_rejected_at,
+      'loyalty_discount_applied', o.loyalty_discount_applied,
+      'loyalty_discount_amount', o.loyalty_discount_amount
+    )
+    || jsonb_build_object(
+      'worker_first_name', case
+        when o.order_type = 'employee' and not (o.payment_verified = true and o.cv_unlocked_after_payment = true) then null
+        when w.id is not null then split_part(btrim(w.full_name), ' ', 1)
+        else null
+      end,
+      'worker_general_area', case
+        when o.order_type = 'employee' and not (o.payment_verified = true and o.cv_unlocked_after_payment = true) then null
+        when w.id is not null then trim(both ' — ' from concat_ws(' — ', wg.name, coalesce(wd.name, w.custom_area_text)))
+        else null
+      end,
+      'worker_badge', case
+        when o.order_type = 'daily' and w.id is not null then
+          public.compute_worker_badge_json(
+            w.status,
+            w.completed_orders_count,
+            w.avg_rating,
+            exists (
+              select 1 from public.worker_warnings ww
+              where ww.order_id = o.id and ww.is_active = true
             )
-          end
+          )
+        else null
+      end,
+      'unread_messages_count', case
+        when o.order_type = 'daily' then (
+          select count(*)::int
+          from public.order_messages m
+          where m.order_id = o.id
+            and m.is_read_by_customer = false
+            and m.sender_role <> 'customer'
         )
-      else null
-    end,
-    'employee_unlocked_profile', case
-      when o.order_type = 'employee' and w.id is not null and o.payment_verified = true and o.cv_unlocked_after_payment = true then
-        jsonb_build_object(
-          'full_name', w.full_name,
-          'phone', w.phone,
-          'general_area', trim(both ' — ' from concat_ws(' — ', wg.name, coalesce(wd.name, w.custom_area_text))),
-          'cv_mode', w.cv_mode,
-          'has_cv_pdf', (nullif(btrim(coalesce(w.cv_path, '')), '') is not null),
-          'cv_statement', w.cv_statement,
-          'cv_ready_for_delivery', true
-        )
-      else null
-    end,
-    'customer_rating', o.customer_rating,
-    'customer_feedback', o.customer_feedback,
-    'customer_confirmed_at', o.customer_confirmed_at,
-    'rated_at', o.rated_at,
-    'cancellation_fee', o.cancellation_fee,
-    'refund_amount', o.refund_amount,
-    'cancellation_note', o.cancellation_note,
-    'created_at', o.created_at
+        else 0
+      end,
+      'company_name', o.company_name,
+      'requested_job_title', o.requested_job_title,
+      'requested_specialization', o.requested_specialization,
+      'requested_work_schedule', o.requested_work_schedule,
+      'agreed_salary', o.agreed_salary,
+      'work_location_text', o.work_location_text,
+      'cv_unlocked_after_payment', o.cv_unlocked_after_payment,
+      'no_refund_policy_accepted', o.no_refund_policy_accepted,
+      'cv_mode', case when o.order_type = 'employee' and w.id is not null then w.cv_mode else null end,
+      'has_cv_pdf', (o.order_type = 'employee' and w.id is not null and nullif(btrim(coalesce(w.cv_path, '')), '') is not null),
+      'cv_ready_for_delivery', (o.order_type = 'employee' and o.payment_verified = true and o.cv_unlocked_after_payment = true),
+      'employee_summary', case
+        when o.order_type = 'employee' and w.id is not null then
+          jsonb_build_object(
+            'employee_code', w.employee_code,
+            'job_title', w.job_title,
+            'specialization', w.specialization,
+            'experience_years', w.experience_years,
+            'education_degree', w.education_degree,
+            'education_institution', w.education_institution,
+            'work_schedule_type', w.work_schedule_type,
+            'employee_skills', w.employee_skills,
+            'gender', w.gender,
+            'cv_mode', w.cv_mode,
+            'has_cv_pdf', (nullif(btrim(coalesce(w.cv_path, '')), '') is not null),
+            'cv_statement', case
+              when w.cv_statement is null then null
+              else jsonb_build_object(
+                'summary', w.cv_statement->'summary',
+                'work_experiences', coalesce(w.cv_statement->'work_experiences', '[]'::jsonb),
+                'courses', coalesce(w.cv_statement->'courses', '[]'::jsonb),
+                'languages', coalesce(w.cv_statement->'languages', '[]'::jsonb)
+              )
+            end
+          )
+        else null
+      end,
+      'employee_unlocked_profile', case
+        when o.order_type = 'employee' and w.id is not null and o.payment_verified = true and o.cv_unlocked_after_payment = true then
+          jsonb_build_object(
+            'full_name', w.full_name,
+            'phone', w.phone,
+            'general_area', trim(both ' — ' from concat_ws(' — ', wg.name, coalesce(wd.name, w.custom_area_text))),
+            'cv_mode', w.cv_mode,
+            'has_cv_pdf', (nullif(btrim(coalesce(w.cv_path, '')), '') is not null),
+            'cv_statement', w.cv_statement,
+            'cv_ready_for_delivery', true
+          )
+        else null
+      end,
+      'customer_rating', o.customer_rating,
+      'customer_feedback', o.customer_feedback,
+      'customer_confirmed_at', o.customer_confirmed_at,
+      'rated_at', o.rated_at,
+      'cancellation_fee', o.cancellation_fee,
+      'refund_amount', o.refund_amount,
+      'cancellation_note', o.cancellation_note,
+      'created_at', o.created_at
+    )
   )
   into v_result
   from public.orders o
@@ -3003,55 +3007,59 @@ begin
   ) wr;
 
   return jsonb_build_object(
-    'worker', jsonb_build_object(
-      'id', v_worker.id,
-      'full_name', v_worker.full_name,
-      'gender', v_worker.gender,
-      'worker_category', v_worker.worker_category,
-      'profile_mode', v_worker.profile_mode,
-      'is_read_only_mode', v_worker.is_read_only_mode,
-      'trade_ids', v_worker.trade_ids,
-      'trades_custom', v_worker.trades_custom,
-      'experience_years', v_worker.experience_years,
-      'governorate_id', v_worker.governorate_id,
-      'district_id', v_worker.district_id,
-      'custom_area_text', v_worker.custom_area_text,
-      'avatar_path', v_worker.avatar_path,
-      'bio', v_worker.bio,
-      'work_photo_paths', v_worker.work_photo_paths,
-      'portfolio_pdf_paths', v_worker.portfolio_pdf_paths,
-      'weekly_availability', v_worker.weekly_availability,
-      'accepts_emergency', v_worker.accepts_emergency,
-      'employee_code', v_worker.employee_code,
-      'job_title', v_worker.job_title,
-      'specialization', v_worker.specialization,
-      'education_degree', v_worker.education_degree,
-      'education_institution', v_worker.education_institution,
-      'expected_salary', v_worker.expected_salary,
-      'work_schedule_type', v_worker.work_schedule_type,
-      'employee_skills', v_worker.employee_skills,
-      'cv_path', v_worker.cv_path,
-      'cv_mode', v_worker.cv_mode,
-      'cv_statement', v_worker.cv_statement,
-      'has_cv_pdf', (nullif(btrim(coalesce(v_worker.cv_path, '')), '') is not null),
-      'certificate_paths', v_worker.certificate_paths,
-      'employee_availability_status', v_worker.employee_availability_status,
-      'status', v_worker.status,
-      'is_available_today', v_worker.is_available_today,
-      'profile_update_needs_review', v_worker.profile_update_needs_review,
-      'last_profile_update_at', v_worker.last_profile_update_at,
-      'completed_orders_count', v_worker.completed_orders_count,
-      'avg_rating', v_worker.avg_rating,
-      'warnings_count', v_worker.warnings_count,
-      'no_response_count', v_worker.no_response_count,
-      'reactivation_requested_at', v_worker.reactivation_requested_at,
-      'badge', public.compute_worker_badge_json(
-        v_worker.status,
-        v_worker.completed_orders_count,
-        v_worker.avg_rating,
-        false
-      ),
-      'created_at', v_worker.created_at
+    'worker', (
+      jsonb_build_object(
+        'id', v_worker.id,
+        'full_name', v_worker.full_name,
+        'gender', v_worker.gender,
+        'worker_category', v_worker.worker_category,
+        'profile_mode', v_worker.profile_mode,
+        'is_read_only_mode', v_worker.is_read_only_mode,
+        'trade_ids', v_worker.trade_ids,
+        'trades_custom', v_worker.trades_custom,
+        'experience_years', v_worker.experience_years,
+        'governorate_id', v_worker.governorate_id,
+        'district_id', v_worker.district_id,
+        'custom_area_text', v_worker.custom_area_text,
+        'avatar_path', v_worker.avatar_path,
+        'bio', v_worker.bio,
+        'work_photo_paths', v_worker.work_photo_paths,
+        'portfolio_pdf_paths', v_worker.portfolio_pdf_paths,
+        'weekly_availability', v_worker.weekly_availability,
+        'accepts_emergency', v_worker.accepts_emergency,
+        'employee_code', v_worker.employee_code,
+        'job_title', v_worker.job_title,
+        'specialization', v_worker.specialization,
+        'education_degree', v_worker.education_degree
+      )
+      || jsonb_build_object(
+        'education_institution', v_worker.education_institution,
+        'expected_salary', v_worker.expected_salary,
+        'work_schedule_type', v_worker.work_schedule_type,
+        'employee_skills', v_worker.employee_skills,
+        'cv_path', v_worker.cv_path,
+        'cv_mode', v_worker.cv_mode,
+        'cv_statement', v_worker.cv_statement,
+        'has_cv_pdf', (nullif(btrim(coalesce(v_worker.cv_path, '')), '') is not null),
+        'certificate_paths', v_worker.certificate_paths,
+        'employee_availability_status', v_worker.employee_availability_status,
+        'status', v_worker.status,
+        'is_available_today', v_worker.is_available_today,
+        'profile_update_needs_review', v_worker.profile_update_needs_review,
+        'last_profile_update_at', v_worker.last_profile_update_at,
+        'completed_orders_count', v_worker.completed_orders_count,
+        'avg_rating', v_worker.avg_rating,
+        'warnings_count', v_worker.warnings_count,
+        'no_response_count', v_worker.no_response_count,
+        'reactivation_requested_at', v_worker.reactivation_requested_at,
+        'badge', public.compute_worker_badge_json(
+          v_worker.status,
+          v_worker.completed_orders_count,
+          v_worker.avg_rating,
+          false
+        ),
+        'created_at', v_worker.created_at
+      )
     ),
     'orders', v_orders,
     'notifications', v_notifications,
@@ -3859,58 +3867,62 @@ begin
   ) wr;
 
   return jsonb_build_object(
-    'worker', jsonb_build_object(
-      'id', v_worker.id,
-      'auth_user_id', v_worker.auth_user_id,
-      'has_auth_account', (v_worker.auth_user_id is not null),
-      'phone', v_worker.phone,
-      'full_name', v_worker.full_name,
-      'gender', v_worker.gender,
-      'worker_category', v_worker.worker_category,
-      'profile_mode', v_worker.profile_mode,
-      'is_read_only_mode', v_worker.is_read_only_mode,
-      'trade_ids', v_worker.trade_ids,
-      'trades_custom', v_worker.trades_custom,
-      'experience_years', v_worker.experience_years,
-      'governorate_id', v_worker.governorate_id,
-      'district_id', v_worker.district_id,
-      'custom_area_text', v_worker.custom_area_text,
-      'avatar_path', v_worker.avatar_path,
-      'bio', v_worker.bio,
-      'work_photo_paths', v_worker.work_photo_paths,
-      'portfolio_pdf_paths', v_worker.portfolio_pdf_paths,
-      'weekly_availability', v_worker.weekly_availability,
-      'accepts_emergency', v_worker.accepts_emergency,
-      'employee_code', v_worker.employee_code,
-      'job_title', v_worker.job_title,
-      'specialization', v_worker.specialization,
-      'education_degree', v_worker.education_degree,
-      'education_institution', v_worker.education_institution,
-      'expected_salary', v_worker.expected_salary,
-      'work_schedule_type', v_worker.work_schedule_type,
-      'employee_skills', v_worker.employee_skills,
-      'cv_path', v_worker.cv_path,
-      'cv_mode', v_worker.cv_mode,
-      'cv_statement', v_worker.cv_statement,
-      'has_cv_pdf', (nullif(btrim(coalesce(v_worker.cv_path, '')), '') is not null),
-      'certificate_paths', v_worker.certificate_paths,
-      'employee_availability_status', v_worker.employee_availability_status,
-      'status', v_worker.status,
-      'is_available_today', v_worker.is_available_today,
-      'profile_update_needs_review', v_worker.profile_update_needs_review,
-      'last_profile_update_at', v_worker.last_profile_update_at,
-      'completed_orders_count', v_worker.completed_orders_count,
-      'avg_rating', v_worker.avg_rating,
-      'warnings_count', v_worker.warnings_count,
-      'no_response_count', v_worker.no_response_count,
-      'reactivation_requested_at', v_worker.reactivation_requested_at,
-      'badge', public.compute_worker_badge_json(
-        v_worker.status,
-        v_worker.completed_orders_count,
-        v_worker.avg_rating,
-        false
-      ),
-      'created_at', v_worker.created_at
+    'worker', (
+      jsonb_build_object(
+        'id', v_worker.id,
+        'auth_user_id', v_worker.auth_user_id,
+        'has_auth_account', (v_worker.auth_user_id is not null),
+        'phone', v_worker.phone,
+        'full_name', v_worker.full_name,
+        'gender', v_worker.gender,
+        'worker_category', v_worker.worker_category,
+        'profile_mode', v_worker.profile_mode,
+        'is_read_only_mode', v_worker.is_read_only_mode,
+        'trade_ids', v_worker.trade_ids,
+        'trades_custom', v_worker.trades_custom,
+        'experience_years', v_worker.experience_years,
+        'governorate_id', v_worker.governorate_id,
+        'district_id', v_worker.district_id,
+        'custom_area_text', v_worker.custom_area_text,
+        'avatar_path', v_worker.avatar_path,
+        'bio', v_worker.bio,
+        'work_photo_paths', v_worker.work_photo_paths,
+        'portfolio_pdf_paths', v_worker.portfolio_pdf_paths,
+        'weekly_availability', v_worker.weekly_availability,
+        'accepts_emergency', v_worker.accepts_emergency,
+        'employee_code', v_worker.employee_code,
+        'job_title', v_worker.job_title
+      )
+      || jsonb_build_object(
+        'specialization', v_worker.specialization,
+        'education_degree', v_worker.education_degree,
+        'education_institution', v_worker.education_institution,
+        'expected_salary', v_worker.expected_salary,
+        'work_schedule_type', v_worker.work_schedule_type,
+        'employee_skills', v_worker.employee_skills,
+        'cv_path', v_worker.cv_path,
+        'cv_mode', v_worker.cv_mode,
+        'cv_statement', v_worker.cv_statement,
+        'has_cv_pdf', (nullif(btrim(coalesce(v_worker.cv_path, '')), '') is not null),
+        'certificate_paths', v_worker.certificate_paths,
+        'employee_availability_status', v_worker.employee_availability_status,
+        'status', v_worker.status,
+        'is_available_today', v_worker.is_available_today,
+        'profile_update_needs_review', v_worker.profile_update_needs_review,
+        'last_profile_update_at', v_worker.last_profile_update_at,
+        'completed_orders_count', v_worker.completed_orders_count,
+        'avg_rating', v_worker.avg_rating,
+        'warnings_count', v_worker.warnings_count,
+        'no_response_count', v_worker.no_response_count,
+        'reactivation_requested_at', v_worker.reactivation_requested_at,
+        'badge', public.compute_worker_badge_json(
+          v_worker.status,
+          v_worker.completed_orders_count,
+          v_worker.avg_rating,
+          false
+        ),
+        'created_at', v_worker.created_at
+      )
     ),
     'orders', v_orders,
     'notifications', v_notifications,
@@ -4672,21 +4684,33 @@ revoke all on function public.submit_account_deletion_request(text, text, text, 
 grant execute on function public.submit_account_deletion_request(text, text, text, text, uuid) to anon, authenticated;
 
 -- ----------------------------------------------------------------------------
--- 7) تفعيل Realtime على جدول الإشعارات
+-- 7) تفعيل Realtime على جدول الإشعارات وجداول الإدارة المحمية بـ RLS
 -- ----------------------------------------------------------------------------
 
 do $$
+declare
+  v_tbl text;
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-    if not exists (
-      select 1
-      from pg_publication_tables
-      where pubname = 'supabase_realtime'
-        and schemaname = 'public'
-        and tablename = 'notifications'
-    ) then
-      alter publication supabase_realtime add table public.notifications;
-    end if;
+    foreach v_tbl in array array[
+      'notifications',
+      'orders',
+      'workers',
+      'chat_violations',
+      'order_messages',
+      'account_deletion_requests'
+    ]
+    loop
+      if not exists (
+        select 1
+        from pg_publication_tables
+        where pubname = 'supabase_realtime'
+          and schemaname = 'public'
+          and tablename = v_tbl
+      ) then
+        execute format('alter publication supabase_realtime add table public.%I', v_tbl);
+      end if;
+    end loop;
   end if;
 end $$;
 

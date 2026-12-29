@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { isDemoMode } from '../../lib/supabase';
 import { dataAdapter, resetDemoPreviewState } from '../../services/dataService';
-import { useAppFeedback } from '../ui/AppFeedback';
+import { useAppFeedback } from '../../context/app-feedback-context';
 import type {
   AppSettings,
   AppUpdateMode,

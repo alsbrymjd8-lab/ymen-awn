@@ -49,7 +49,9 @@ export function AdminBottomNav({
               ? badges.ordersActionCount
               : tab.key === 'profiles'
                 ? badges.profilesReviewCount
-                : 0;
+                : tab.key === 'more'
+                  ? badges.safetyAlertCount
+                  : 0;
 
           return (
             <button

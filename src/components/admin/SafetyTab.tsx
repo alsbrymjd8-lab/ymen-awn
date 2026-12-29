@@ -11,8 +11,8 @@ import {
   ShieldBan,
   Trash2,
   UserX,
-  X,
 } from 'lucide-react';
+import { useAppFeedback } from '../../context/app-feedback-context';
 import { dataAdapter } from '../../services/dataService';
 import type {
   AccountDeletionRequestRecord,
@@ -41,14 +41,27 @@ const DELETION_STATUS_META: Record<AccountDeletionStatus, { label: string; cls: 
   },
 };
 
-export function SafetyTab() {
+interface SafetyTabProps {
+  refreshTrigger?: number;
+  onSafetyChanged?: () => void;
+}
+
+export function SafetyTab({ refreshTrigger = 0, onSafetyChanged }: SafetyTabProps = {}) {
   const [subTab, setSubTab] = useState<'deletion' | 'blocked' | 'violations'>('deletion');
   const [blockedPhones, setBlockedPhones] = useState<BlockedPhoneRecord[]>([]);
   const [deletionRequests, setDeletionRequests] = useState<AccountDeletionRequestRecord[]>([]);
   const [violations, setViolations] = useState<ChatViolationRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const { showAlert, showToast } = useAppFeedback();
+  const setToast = useCallback(
+    (next: { type: 'ok' | 'err'; text: string } | null) => {
+      if (!next?.text) return;
+      if (next.type === 'err') showAlert(next.text);
+      else showToast(next.text);
+    },
+    [showAlert, showToast]
+  );
 
   // Add blocked phone form
   const [newPhone, setNewPhone] = useState('');
@@ -58,26 +71,54 @@ export function SafetyTab() {
   const [reqStatusDraft, setReqStatusDraft] = useState<Record<string, AccountDeletionStatus>>({});
   const [reqNotesDraft, setReqNotesDraft] = useState<Record<string, string>>({});
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [bp, dr, cv] = await Promise.all([
-        dataAdapter.adminListBlockedPhones(),
-        dataAdapter.adminListAccountDeletionRequests(),
-        dataAdapter.adminListChatViolations(),
-      ]);
-      setBlockedPhones(bp);
-      setDeletionRequests(dr);
-      setViolations(cv);
-    } catch (err) {
-      setToast({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'تعذّر تحميل سجلات السلامة والطلبات.',
+  const loadAll = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      const silent = Boolean(opts?.silent);
+      if (!silent) setLoading(true);
+      try {
+        const [bp, dr, cv] = await Promise.all([
+          dataAdapter.adminListBlockedPhones(),
+          dataAdapter.adminListAccountDeletionRequests(),
+          dataAdapter.adminListChatViolations(),
+        ]);
+        setBlockedPhones(bp);
+        setDeletionRequests(dr);
+        setViolations(cv);
+      } catch (err) {
+        if (!silent) {
+          setToast({
+            type: 'err',
+            text: err instanceof Error ? err.message : 'تعذّر تحميل سجلات السلامة والطلبات.',
+          });
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [setToast]
+  );
+
+  useEffect(() => {
+    if (refreshTrigger <= 0) return;
+    let active = true;
+    Promise.all([
+      dataAdapter.adminListBlockedPhones(),
+      dataAdapter.adminListAccountDeletionRequests(),
+      dataAdapter.adminListChatViolations(),
+    ])
+      .then(([bp, dr, cv]) => {
+        if (!active) return;
+        setBlockedPhones(bp);
+        setDeletionRequests(dr);
+        setViolations(cv);
+      })
+      .catch(() => {
+        // ignore silent background refresh error
       });
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [refreshTrigger]);
 
   useEffect(() => {
     let active = true;
@@ -105,7 +146,7 @@ export function SafetyTab() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [setToast]);
 
   const handleAddBlockedPhone = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -163,7 +204,8 @@ export function SafetyTab() {
         admin_notes: nextNotes.trim() || null,
       });
       setToast({ type: 'ok', text: `تم تحديث طلب حذف الحساب (${req.full_name}).` });
-      await loadAll();
+      void loadAll({ silent: true });
+      onSafetyChanged?.();
     } catch (err) {
       setToast({
         type: 'err',
@@ -179,7 +221,8 @@ export function SafetyTab() {
     try {
       await dataAdapter.adminMarkChatViolationReviewed(violationId);
       setToast({ type: 'ok', text: 'تم تحديد المخالفة كمراجَعة.' });
-      await loadAll();
+      void loadAll({ silent: true });
+      onSafetyChanged?.();
     } catch (err) {
       setToast({
         type: 'err',
@@ -198,22 +241,6 @@ export function SafetyTab() {
 
   return (
     <div className="space-y-4">
-      {toast && (
-        <div
-          role={toast.type === 'err' ? 'alert' : 'status'}
-          className={`flex items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs font-bold ${
-            toast.type === 'ok'
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-              : 'border-[var(--brand-emergency)]/35 bg-[var(--brand-emergency-soft)] text-[var(--brand-emergency)]'
-          }`}
-        >
-          <span>{toast.text}</span>
-          <button type="button" onClick={() => setToast(null)} aria-label="إغلاق">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="grid flex-1 grid-cols-3 gap-2">
           <button

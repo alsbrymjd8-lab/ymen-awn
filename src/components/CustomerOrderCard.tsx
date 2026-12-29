@@ -6,7 +6,6 @@ import {
   Briefcase,
   Camera,
   Check,
-  CheckCircle2,
   Clock,
   FileText,
   Gift,
@@ -27,7 +26,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { dataAdapter } from '../services/dataService';
-import { useAppFeedback } from './ui/AppFeedback';
+import { useAppFeedback } from '../context/app-feedback-context';
 import type {
   AppSettings,
   CustomerOrderTrackingView,
@@ -123,6 +122,7 @@ interface CustomerOrderCardProps {
   view: CustomerOrderTrackingView;
   settings: AppSettings;
   onRefresh: () => Promise<void>;
+  onPatchView?: (orderCode: string, patch: Partial<CustomerOrderTrackingView>) => void;
   onRemoveLocal: (orderCode: string) => void;
 }
 
@@ -131,6 +131,7 @@ export function CustomerOrderCard({
   view,
   settings,
   onRefresh,
+  onPatchView,
   onRemoveLocal,
 }: CustomerOrderCardProps) {
   const navigate = useNavigate();
@@ -160,18 +161,14 @@ export function CustomerOrderCard({
   );
 
   const { showAlert, showToast } = useAppFeedback();
-  const [actionError, setActionErrorRaw] = useState('');
-  const [actionSuccess, setActionSuccessRaw] = useState('');
   const setActionError = useCallback(
     (msg: string) => {
-      setActionErrorRaw(msg);
       if (msg) showAlert(msg);
     },
     [showAlert]
   );
   const setActionSuccess = useCallback(
     (msg: string) => {
-      setActionSuccessRaw(msg);
       if (msg) showToast(msg);
     },
     [showToast]
@@ -272,8 +269,14 @@ export function CustomerOrderCard({
         setActionError('تعذّر إرسال السند، قد تكون حالة الطلب تغيّرت.');
       } else {
         setReceiptDataUrl(null);
+        onPatchView?.(orderRef.order_code, {
+          status: 'payment_submitted',
+          disclaimer_accepted: true,
+          payment_rejection_reason: null,
+          payment_rejected_at: null,
+        });
         setActionSuccess('تم إرسال سند الدفع بنجاح وهو قيد المراجعة الآن.');
-        await onRefresh();
+        void onRefresh();
       }
     } catch (err) {
       setActionError(
@@ -309,8 +312,9 @@ export function CustomerOrderCard({
         setActionError('تعذّر إلغاء الطلب في حالته الحالية.');
       } else {
         setShowCancelForm(false);
+        onPatchView?.(orderRef.order_code, { status: 'cancelled' });
         setActionSuccess('تم إلغاء الطلب بناءً على رغبتك.');
-        await onRefresh();
+        void onRefresh();
       }
     } catch (err) {
       setActionError(toArabicNetworkErrorMessage(err, 'تعذّر تنفيذ الإلغاء.'));
@@ -336,8 +340,13 @@ export function CustomerOrderCard({
         setActionError('تعذّر حفظ التقييم حالياً.');
       } else {
         setShowRatingForm(false);
+        onPatchView?.(orderRef.order_code, {
+          customer_rating: ratingValue,
+          customer_feedback: feedback.trim() || null,
+          rated_at: new Date().toISOString(),
+        });
         setActionSuccess('شكراً لك، تم تسجيل تقييمك.');
-        await onRefresh();
+        void onRefresh();
       }
     } catch (err) {
       setActionError(toArabicNetworkErrorMessage(err, 'تعذّر إرسال التقييم.'));
@@ -467,18 +476,6 @@ export function CustomerOrderCard({
 
       {/* المحتوى الرئيسي */}
       <div className="space-y-3.5 p-4 sm:p-5">
-        {actionError && (
-          <div className="rounded-2xl border border-[var(--brand-emergency)]/30 bg-[var(--brand-emergency-soft)] px-3.5 py-2.5 text-xs font-bold text-[var(--brand-emergency)]">
-            {actionError}
-          </div>
-        )}
-        {actionSuccess && (
-          <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>{actionSuccess}</span>
-          </div>
-        )}
-
         {/* ==================== عرض خاص بطلبات الشركات (B2B) ==================== */}
         {isB2b ? (
           <div className="space-y-3">

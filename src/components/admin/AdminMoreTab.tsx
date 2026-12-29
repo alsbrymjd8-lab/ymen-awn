@@ -10,7 +10,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { DefaultAvatar } from '../DefaultAvatar';
-import type { AdminMoreSection } from '../../context/admin-shell-context';
+import type { AdminMoreSection, AdminShellBadges } from '../../context/admin-shell-context';
 import type { ThemeMode } from '../../context/theme-context';
 import { useTheme } from '../../hooks/useTheme';
 import type {
@@ -41,6 +41,9 @@ interface AdminMoreTabProps {
   workers: WorkerRecord[];
   orders: OrderRecord[];
   settings: AppSettings;
+  badges?: AdminShellBadges;
+  safetyRefreshKey?: number;
+  onSafetyChanged?: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -86,6 +89,9 @@ export function AdminMoreTab({
   workers,
   orders,
   settings,
+  badges,
+  safetyRefreshKey = 0,
+  onSafetyChanged,
   onRefresh,
 }: AdminMoreTabProps) {
   const { mode: themeMode, setMode: setThemeMode } = useTheme();
@@ -140,7 +146,12 @@ export function AdminMoreTab({
           />
         )}
 
-        {section === 'safety' && <SafetyTab />}
+        {section === 'safety' && (
+          <SafetyTab
+            refreshTrigger={safetyRefreshKey}
+            onSafetyChanged={onSafetyChanged}
+          />
+        )}
 
         {section === 'settings' && (
           <SettingsTab
@@ -178,7 +189,10 @@ export function AdminMoreTab({
             },
             {
               key: 'safety',
-              badge: 'القائمة السوداء • مخالفات الدردشة • طلبات الحذف',
+              badge:
+                badges && badges.safetyAlertCount > 0
+                  ? `${badges.unreviewedViolationsCount} مخالفة غير مراجَعة • ${badges.pendingDeletionsCount} طلب حذف معلّق`
+                  : 'القائمة السوداء • مخالفات الدردشة • طلبات الحذف',
             },
             {
               key: 'settings',

@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { DefaultAvatar } from '../DefaultAvatar';
 import { dataAdapter } from '../../services/dataService';
-import { useAppFeedback } from '../ui/AppFeedback';
+import { useAppFeedback } from '../../context/app-feedback-context';
 import type {
   District,
   EmployeeAvailabilityStatus,
@@ -117,7 +117,8 @@ interface WorkersTabProps {
   districts: District[];
   activeFilter: ProfilesFilterKey;
   onActiveFilterChange: (next: ProfilesFilterKey) => void;
-  onRefresh: () => Promise<void>;
+  onRefresh: (opts?: { silent?: boolean }) => Promise<void>;
+  onPatchWorker?: (workerId: string, patch: Partial<WorkerRecord>) => void;
   onPreviewImage: (src: string, title: string) => void;
 }
 
@@ -129,6 +130,7 @@ export function WorkersTab({
   activeFilter,
   onActiveFilterChange,
   onRefresh,
+  onPatchWorker,
   onPreviewImage,
 }: WorkersTabProps) {
   const navigate = useNavigate();
@@ -152,10 +154,8 @@ export function WorkersTab({
   const [notesDraft, setNotesDraft] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const { showAlert, showToast } = useAppFeedback();
-  const [toast, setToastRaw] = useState('');
   const setToast = useCallback(
     (msg: string) => {
-      setToastRaw(msg);
       if (!msg) return;
       const isErr =
         !/[\u0600-\u06FF]/.test(msg) ||
@@ -405,12 +405,16 @@ export function WorkersTab({
     setToast('');
     try {
       await dataAdapter.adminConvertWorkerProfileMode(worker.id, newMode);
+      onPatchWorker?.(worker.id, {
+        profile_mode: newMode,
+        is_read_only_mode: newMode === 'no_dashboard',
+      });
       setToast(
         newMode === 'with_dashboard'
           ? 'تمت ترقية الملف إلى «بلوحة تحكم (with_dashboard)».'
           : 'تم التحويل العكسي إلى «بدون لوحة تحكم» وتفعيل وضع القراءة فقط.'
       );
-      await onRefresh();
+      void onRefresh({ silent: true });
     } catch (err) {
       setToast(err instanceof Error ? err.message : 'تعذّر تحويل نوع الملف.');
     } finally {
@@ -441,7 +445,13 @@ export function WorkersTab({
           ? `تم تسجيل الإنذار (${res.warnings_count}/3) وإيقاف الحساب تلقائياً (suspended).`
           : `تم تسجيل الإنذار (${res.warnings_count}/3).`
       );
-      await onRefresh();
+      onPatchWorker?.(worker.id, {
+        warnings_count: res.warnings_count,
+        ...(res.warnings_count >= MAX_ACTIVE_WORKER_WARNINGS_BEFORE_SUSPEND
+          ? { status: 'suspended' }
+          : {}),
+      });
+      void onRefresh({ silent: true });
     } catch (err) {
       setToast(err instanceof Error ? err.message : 'تعذّر تسجيل الإنذار.');
     } finally {
@@ -459,7 +469,7 @@ export function WorkersTab({
       setToast(
         `تم حل/إلغاء الإنذار يدوياً (العدّاد النشط: ${res.warnings_count}/3). إعادة التفعيل قرار يدوي للإدارة.`
       );
-      await onRefresh();
+      void onRefresh({ silent: true });
     } catch (err) {
       setToast(err instanceof Error ? err.message : 'تعذّر حل الإنذار.');
     } finally {
@@ -471,12 +481,16 @@ export function WorkersTab({
     setBusyId(worker.id);
     try {
       const res = await dataAdapter.adminIncrementWorkerNoResponse(worker.id);
+      onPatchWorker?.(worker.id, {
+        no_response_count: res.no_response_count,
+        status: res.status,
+      });
       setToast(
         res.status === 'inactive'
           ? `تم تسجيل عدم رد (${res.no_response_count}/${res.threshold}) وتحويل الحساب إلى «خامل (inactive)».`
           : `تم تسجيل عدم رد (${res.no_response_count}/${res.threshold}).`
       );
-      await onRefresh();
+      void onRefresh({ silent: true });
     } catch (err) {
       setToast(err instanceof Error ? err.message : 'تعذّر تحديث عداد عدم الرد.');
     } finally {
@@ -488,8 +502,13 @@ export function WorkersTab({
     setBusyId(worker.id);
     try {
       await dataAdapter.adminResetWorkerNoResponse(worker.id);
+      onPatchWorker?.(worker.id, {
+        no_response_count: 0,
+        status: 'approved',
+        reactivation_requested_at: null,
+      });
       setToast('تم تصفير عدّاد عدم الرد وإعادة تفعيل الحساب.');
-      await onRefresh();
+      void onRefresh({ silent: true });
     } catch (err) {
       setToast(err instanceof Error ? err.message : 'تعذّر تصفير العداد.');
     } finally {
@@ -503,11 +522,14 @@ export function WorkersTab({
     doneText: string
   ) => {
     setBusyId(workerId);
-    setToast('');
     try {
       await dataAdapter.adminUpdateWorker(workerId, patch);
+      onPatchWorker?.(workerId, {
+        ...patch,
+        ...(patch.status === 'approved' ? { reactivation_requested_at: null } : {}),
+      });
       setToast(doneText);
-      await onRefresh();
+      void onRefresh({ silent: true });
     } catch (err) {
       setToast(err instanceof Error ? err.message : 'تعذّر تحديث مقدّم الخدمة.');
     } finally {
@@ -622,7 +644,7 @@ export function WorkersTab({
         phone: worker.phone,
         password: result.temp_password,
       });
-      await onRefresh();
+      void onRefresh({ silent: true });
     } catch (err) {
       setWorkerPassError(err instanceof Error ? err.message : 'حدث خطأ أثناء إعادة التعيين.');
     } finally {
@@ -676,7 +698,7 @@ export function WorkersTab({
           ? 'تم تحديث كلمة سر مقدّم الخدمة بنجاح.'
           : 'تم إنشاء حساب دخول لمقدّم الخدمة بنجاح.'
       );
-      await onRefresh();
+      void onRefresh({ silent: true });
     } catch (err) {
       setWorkerPassError(err instanceof Error ? err.message : 'حدث خطأ أثناء حفظ كلمة السر.');
     } finally {
@@ -1379,18 +1401,6 @@ export function WorkersTab({
 
   return (
     <div className="space-y-4">
-      {toast && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300"
-        >
-          <span>{toast}</span>
-          <button type="button" onClick={() => setToast('')} className="rounded-lg p-0.5">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
       {/* المبدّل العلوي: الحرفيون اليوميون | الموظفون الرسميون (B2B) */}
       <div className="grid grid-cols-2 gap-2">
         <button

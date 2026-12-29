@@ -39,7 +39,7 @@ import { DefaultAvatar } from '../components/DefaultAvatar';
 import { ImagePreviewModal } from '../components/ImagePreviewModal';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { TradeAccordionPicker } from '../components/TradeAccordionPicker';
-import { useAppFeedback } from '../components/ui/AppFeedback';
+import { useAppFeedback } from '../context/app-feedback-context';
 import type { WorkerTabKey } from '../components/WorkerBottomNav';
 import { useWorkerShell } from '../context/worker-shell-context';
 import { dataAdapter } from '../services/dataService';
@@ -138,7 +138,7 @@ const PAYOUT_METHOD_LABELS: Record<PayoutMethod, string> = {
 const ORDER_STATUS_AR: Record<string, string> = {
   new: 'جديد',
   awaiting_worker_quote: 'بانتظار تسعيرك',
-  worker_quoted: 'تم إرسال تسعيرتك',
+  worker_quoted: 'تم إرسال التسعيرة — بانتظار اعتماد الإدارة',
   quoted: 'معروض على العميل',
   payment_submitted: 'مراجعة الدفع',
   confirmed: 'مؤكد — جاهز للتحرك',
@@ -236,21 +236,14 @@ export function WorkerDashboardPage() {
   );
 
   const [busyMessage, setBusyMessage] = useState('');
-  const [feedbackMsg, setFeedbackMsgState] = useState<{
-    tab: WorkerTabKey;
-    type: 'ok' | 'err';
-    text: string;
-  } | null>(null);
   const setFeedbackMsg = useCallback(
     (next: { type: 'ok' | 'err'; text: string } | null) => {
-      setFeedbackMsgState(next ? { ...next, tab: activeTab } : null);
       if (!next?.text) return;
       if (next.type === 'err') showAlert(next.text);
       else showToast(next.text);
     },
-    [activeTab, showAlert, showToast]
+    [showAlert, showToast]
   );
-  const visibleFeedback = feedbackMsg?.tab === activeTab ? feedbackMsg : null;
 
   // حالة تصميم وتعديل «ملفي المهني»
   const [editingTrades, setEditingTrades] = useState<string[]>([]);
@@ -390,17 +383,34 @@ export function WorkerDashboardPage() {
     [loadProfileMediaUrls, setPreviewMeta, setUnreadCount]
   );
 
-  const refreshDashboard = useCallback(async () => {
-    if (isAdminPreview && previewWorkerId) {
-      const data = await dataAdapter.adminGetWorkerDashboardPreview(previewWorkerId);
-      if (data) hydrateDraftFromDashboard(data, true);
-      return;
-    }
-    const data = await dataAdapter.getWorkerDashboardData();
-    if (data) {
-      hydrateDraftFromDashboard(data, false);
-    }
-  }, [hydrateDraftFromDashboard, isAdminPreview, previewWorkerId]);
+  const refreshDashboard = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      const silent = Boolean(opts?.silent);
+      const data =
+        isAdminPreview && previewWorkerId
+          ? await dataAdapter.adminGetWorkerDashboardPreview(previewWorkerId)
+          : await dataAdapter.getWorkerDashboardData();
+      if (!data) return;
+
+      if (!silent) {
+        hydrateDraftFromDashboard(data, Boolean(isAdminPreview && previewWorkerId));
+        return;
+      }
+
+      // تحديث صامت بالخلفية يحفظ مدخلات البطاقات المفتوحة والنوافذ وموضع التمرير
+      setDashboard((prev) => {
+        const avatarChanged = prev?.worker.avatar_path !== data.worker.avatar_path;
+        const photosChanged =
+          (prev?.worker.work_photo_paths.join('|') ?? '') !==
+          data.worker.work_photo_paths.join('|');
+        if (avatarChanged || photosChanged) {
+          void loadProfileMediaUrls(data.worker.avatar_path, data.worker.work_photo_paths);
+        }
+        return data;
+      });
+    },
+    [hydrateDraftFromDashboard, isAdminPreview, loadProfileMediaUrls, previewWorkerId]
+  );
 
   useEffect(() => {
     let active = true;
@@ -461,32 +471,51 @@ export function WorkerDashboardPage() {
     };
   }, [hydrateDraftFromDashboard, isAdminPreview, previewWorkerId, setPreviewMeta, setUnreadCount]);
 
-  // Live notifications subscription
+  // Live notifications subscription + debounced silent dashboard sync
   useEffect(() => {
     const workerId = dashboard?.worker.id;
     if (!workerId) return;
+    let debounceTimer: number | null = null;
+
     const unsubscribe = dataAdapter.subscribeToWorkerNotifications(
       workerId,
       (incoming: WorkerNotification) => {
         setDashboard((prev) => {
           if (!prev) return prev;
           if (prev.notifications.some((n) => n.id === incoming.id)) return prev;
-          const nextNotifications = [incoming, ...prev.notifications];
-          setUnreadCount(nextNotifications.filter((n) => !n.is_read).length);
           return {
             ...prev,
-            notifications: nextNotifications,
+            notifications: [incoming, ...prev.notifications],
           };
         });
+
+        if (debounceTimer !== null) {
+          window.clearTimeout(debounceTimer);
+        }
+        debounceTimer = window.setTimeout(() => {
+          debounceTimer = null;
+          void refreshDashboard({ silent: true });
+        }, 500);
       }
     );
-    return unsubscribe;
-  }, [dashboard?.worker.id, setUnreadCount]);
+
+    return () => {
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      unsubscribe();
+    };
+  }, [dashboard?.worker.id, refreshDashboard]);
 
   const unreadCount = useMemo(
     () => dashboard?.notifications.filter((n) => !n.is_read).length ?? 0,
     [dashboard?.notifications]
   );
+
+  useEffect(() => {
+    if (!dashboard) return;
+    setUnreadCount(unreadCount);
+  }, [dashboard, setUnreadCount, unreadCount]);
 
   const tradeNameMap = useMemo(() => new Map(trades.map((t) => [t.id, t.name])), [trades]);
 
@@ -609,11 +638,27 @@ export function WorkerDashboardPage() {
           status: 'pending_admin_review',
           worker_marked_done_at: new Date().toISOString(),
         });
+        setDashboard((prev) =>
+          prev
+            ? {
+                ...prev,
+                orders: prev.orders.map((o) =>
+                  o.id === orderId
+                    ? {
+                        ...o,
+                        status: 'pending_admin_review',
+                        worker_marked_done_at: new Date().toISOString(),
+                      }
+                    : o
+                ),
+              }
+            : prev
+        );
         setFeedbackMsg({
           type: 'ok',
           text: 'تم تحويل الطلب إلى «بانتظار مراجعة عون» بنجاح.',
         });
-        await refreshDashboard();
+        void refreshDashboard({ silent: true });
         return;
       }
 
@@ -621,11 +666,27 @@ export function WorkerDashboardPage() {
       if (!ok) {
         setFeedbackMsg({ type: 'err', text: 'تعذّر تحديث حالة الطلب.' });
       } else {
+        setDashboard((prev) =>
+          prev
+            ? {
+                ...prev,
+                orders: prev.orders.map((o) =>
+                  o.id === orderId
+                    ? {
+                        ...o,
+                        status: 'pending_admin_review',
+                        worker_marked_done_at: new Date().toISOString(),
+                      }
+                    : o
+                ),
+              }
+            : prev
+        );
         setFeedbackMsg({
           type: 'ok',
           text: 'تم إرسال إشعار الإنجاز لإدارة عون لمراجعة الطلب وتحويل مستحقاتك.',
         });
-        await refreshDashboard();
+        void refreshDashboard({ silent: true });
       }
     } catch (err) {
       setFeedbackMsg({
@@ -642,11 +703,12 @@ export function WorkerDashboardPage() {
       await dataAdapter.markNotificationRead(id);
       setDashboard((prev) => {
         if (!prev) return prev;
-        const nextNotifications = prev.notifications.map((n) =>
-          n.id === id ? { ...n, is_read: true } : n
-        );
-        setUnreadCount(nextNotifications.filter((n) => !n.is_read).length);
-        return { ...prev, notifications: nextNotifications };
+        return {
+          ...prev,
+          notifications: prev.notifications.map((n) =>
+            n.id === id ? { ...n, is_read: true } : n
+          ),
+        };
       });
     } catch {
       // ignore
@@ -953,20 +1015,55 @@ export function WorkerDashboardPage() {
       setFeedbackMsg({ type: 'err', text: 'يرجى إدخال السعر المقترح بشكل صحيح.' });
       return;
     }
+
+    // إغلاق لوحة المفاتيح على أندرويد بلطف قبل تحديث البطاقة لتجنّب قفز التمرير
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
+    const roundedWage = Math.round(wageNum * 100) / 100;
+    const cleanSchedule = draft.schedule.trim() || null;
+
     setBusyMessage(`quote-${orderId}`);
     setFeedbackMsg(null);
     try {
       if (isAdminPreview) {
         await dataAdapter.adminUpdateOrder(orderId, {
-          worker_wage: Math.round(wageNum * 100) / 100,
-          proposed_worker_schedule: draft.schedule.trim() || null,
+          worker_wage: roundedWage,
+          proposed_worker_schedule: cleanSchedule,
           status: 'worker_quoted',
         });
       } else {
-        await dataAdapter.workerSubmitQuote(orderId, wageNum, draft.schedule.trim() || null);
+        await dataAdapter.workerSubmitQuote(orderId, roundedWage, cleanSchedule);
       }
+
+      const quotedAtIso = new Date().toISOString();
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              orders: prev.orders.map((o) =>
+                o.id === orderId
+                  ? {
+                      ...o,
+                      status: 'worker_quoted',
+                      worker_wage: roundedWage,
+                      proposed_worker_schedule: cleanSchedule,
+                      worker_quoted_at: o.worker_quoted_at ?? quotedAtIso,
+                    }
+                  : o
+              ),
+            }
+          : prev
+      );
+      setQuoteDraft((prev) => {
+        if (!(orderId in prev)) return prev;
+        const next = { ...prev };
+        delete next[orderId];
+        return next;
+      });
       setFeedbackMsg({ type: 'ok', text: 'تم إرسال تسعيرتك وموعدك لإدارة عون للمراجعة والاعتماد.' });
-      await refreshDashboard();
+      void refreshDashboard({ silent: true });
     } catch (err) {
       setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر إرسال التسعيرة.' });
     } finally {
@@ -976,12 +1073,29 @@ export function WorkerDashboardPage() {
 
   const handleDeclineQuote = async (orderId: string) => {
     const draft = quoteDraft[orderId] ?? { wage: '', schedule: '', declineReason: '' };
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     setBusyMessage(`decline-${orderId}`);
     setFeedbackMsg(null);
     try {
       await dataAdapter.workerDeclineQuote(orderId, draft.declineReason.trim() || null);
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              orders: prev.orders.filter((o) => o.id !== orderId),
+            }
+          : prev
+      );
+      setQuoteDraft((prev) => {
+        if (!(orderId in prev)) return prev;
+        const next = { ...prev };
+        delete next[orderId];
+        return next;
+      });
       setFeedbackMsg({ type: 'ok', text: 'تم تسجيل اعتذارك عن تسعير هذا الطلب.' });
-      await refreshDashboard();
+      void refreshDashboard({ silent: true });
     } catch (err) {
       setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر الاعتذار عن الطلب.' });
     } finally {
@@ -996,16 +1110,31 @@ export function WorkerDashboardPage() {
     setBusyMessage(`step-${orderId}`);
     setFeedbackMsg(null);
     try {
+      const doneAtIso = nextStep === 'pending_admin_review' ? new Date().toISOString() : undefined;
       if (isAdminPreview) {
         await dataAdapter.adminUpdateOrder(orderId, {
           status: nextStep,
-          ...(nextStep === 'pending_admin_review'
-            ? { worker_marked_done_at: new Date().toISOString() }
-            : {}),
+          ...(doneAtIso ? { worker_marked_done_at: doneAtIso } : {}),
         });
       } else {
         await dataAdapter.workerAdvanceOrderStep(orderId, nextStep);
       }
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              orders: prev.orders.map((o) =>
+                o.id === orderId
+                  ? {
+                      ...o,
+                      status: nextStep,
+                      ...(doneAtIso ? { worker_marked_done_at: doneAtIso } : {}),
+                    }
+                  : o
+              ),
+            }
+          : prev
+      );
       setFeedbackMsg({
         type: 'ok',
         text:
@@ -1015,7 +1144,7 @@ export function WorkerDashboardPage() {
               ? 'تم تحديث الحالة: وصلت للموقع.'
               : 'تم إرسال إشعار الإنجاز لإدارة عون لمراجعة الطلب وتحويل مستحقاتك.',
       });
-      await refreshDashboard();
+      void refreshDashboard({ silent: true });
     } catch (err) {
       setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر تحديث الخطوة.' });
     } finally {
@@ -1027,12 +1156,23 @@ export function WorkerDashboardPage() {
     setBusyMessage('reactivate');
     setFeedbackMsg(null);
     try {
-      await dataAdapter.workerRequestReactivation();
+      const res = await dataAdapter.workerRequestReactivation();
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              worker: {
+                ...prev.worker,
+                reactivation_requested_at: res.reactivation_requested_at,
+              },
+            }
+          : prev
+      );
       setFeedbackMsg({
         type: 'ok',
         text: 'تم إرسال طلب إعادة التفعيل لإدارة عون بنجاح.',
       });
-      await refreshDashboard();
+      void refreshDashboard({ silent: true });
     } catch (err) {
       setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر إرسال الطلب.' });
     } finally {
@@ -1062,8 +1202,20 @@ export function WorkerDashboardPage() {
       } else {
         await dataAdapter.workerUpdateAvailabilitySchedule(weekly, acceptsEmergency);
       }
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              worker: {
+                ...prev.worker,
+                weekly_availability: weekly,
+                accepts_emergency: acceptsEmergency,
+              },
+            }
+          : prev
+      );
       setFeedbackMsg({ type: 'ok', text: 'تم حفظ جدول التوفر الأسبوعي وحالة قبول الطوارئ.' });
-      await refreshDashboard();
+      void refreshDashboard({ silent: true });
     } catch (err) {
       setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر حفظ الجدول.' });
     } finally {
@@ -1113,11 +1265,22 @@ export function WorkerDashboardPage() {
       } else {
         await dataAdapter.workerUpdateEmployeeAvailability(next);
       }
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              worker: {
+                ...prev.worker,
+                employee_availability_status: next,
+              },
+            }
+          : prev
+      );
       setFeedbackMsg({
         type: 'ok',
         text: next === 'hired' ? 'تم تحديث حالتك إلى: تم توظيفي.' : 'تم تحديث حالتك إلى: متاح للتوظيف.',
       });
-      await refreshDashboard();
+      void refreshDashboard({ silent: true });
     } catch (err) {
       setFeedbackMsg({ type: 'err', text: err instanceof Error ? err.message : 'تعذّر تحديث الحالة.' });
     } finally {
@@ -1318,8 +1481,12 @@ export function WorkerDashboardPage() {
     avgRating: worker.avg_rating,
   });
   const activeWarnings = warnings.filter((w) => w.is_active);
-  const awaitingQuoteOrders = orders.filter((o) => o.status === 'awaiting_worker_quote');
-  const activeAndHistoryOrders = orders.filter((o) => o.status !== 'awaiting_worker_quote');
+  const awaitingQuoteOrders = orders.filter(
+    (o) => o.status === 'awaiting_worker_quote' || o.status === 'worker_quoted'
+  );
+  const activeAndHistoryOrders = orders.filter(
+    (o) => o.status !== 'awaiting_worker_quote' && o.status !== 'worker_quoted'
+  );
   const workerGender = worker.gender === 'female' ? 'female' : 'male';
   const statusInfo = STATUS_META[worker.status];
   const supportWhatsAppUrl = buildWhatsAppUrl(
@@ -1344,19 +1511,6 @@ export function WorkerDashboardPage() {
           >
             <X className="h-4 w-4" />
           </button>
-        </div>
-      )}
-
-      {visibleFeedback && (
-        <div
-          role={visibleFeedback.type === 'err' ? 'alert' : 'status'}
-          className={`rounded-2xl border px-4 py-3 text-xs font-bold leading-5 ${
-            visibleFeedback.type === 'ok'
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-              : 'border-[var(--brand-emergency)]/30 bg-[var(--brand-emergency-soft)] text-[var(--brand-emergency)]'
-          }`}
-        >
-          {visibleFeedback.text}
         </div>
       )}
 
@@ -1538,29 +1692,53 @@ export function WorkerDashboardPage() {
             معرفة الموقع الدقيق للعميل والتنسيق يتم عن طريق فريق عون فقط لحماية خصوصية الطرفين.
           </p>
 
-          {/* قسم «بانتظار تسعيرك» */}
+          {/* قسم «طلبات التسعير» — يبقي البطاقة في مكانها بعد الإرسال دون قفزة */}
           {awaitingQuoteOrders.length > 0 && (
             <div className="space-y-3">
               <h2 className="flex items-center gap-1.5 text-sm font-black text-violet-700 dark:text-violet-300">
                 <Sparkles className="h-4 w-4" />
-                <span>طلبات بانتظار تسعيرك ({awaitingQuoteOrders.length})</span>
+                <span>طلبات التسعير ({awaitingQuoteOrders.length})</span>
               </h2>
               {awaitingQuoteOrders.map((order) => {
                 const draft = quoteDraft[order.id] ?? { wage: '', schedule: '', declineReason: '' };
+                const isQuoted = order.status === 'worker_quoted';
+                const isSubmittingQuote = busyMessage === `quote-${order.id}`;
+                const isDecliningQuote = busyMessage === `decline-${order.id}`;
+
                 return (
                   <article
                     key={order.id}
-                    className="space-y-3 rounded-3xl border border-violet-500/40 bg-violet-500/8 p-4 text-xs"
+                    className={`space-y-3 rounded-3xl border p-4 text-xs transition-colors ${
+                      isQuoted
+                        ? 'border-emerald-500/40 bg-emerald-500/8'
+                        : 'border-violet-500/40 bg-violet-500/8'
+                    }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span dir="ltr" className="rounded-lg bg-violet-600 px-2 py-0.5 font-black text-white">
-                        {order.order_code}
-                      </span>
-                      {order.is_emergency && (
-                        <span className="rounded-full bg-[var(--brand-emergency)] px-2 py-0.5 text-[10px] font-black text-white">
-                          طوارئ 24 ساعة
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          dir="ltr"
+                          className={`rounded-lg px-2 py-0.5 font-black text-white ${
+                            isQuoted ? 'bg-emerald-600' : 'bg-violet-600'
+                          }`}
+                        >
+                          {order.order_code}
                         </span>
-                      )}
+                        {order.is_emergency && (
+                          <span className="rounded-full bg-[var(--brand-emergency)] px-2 py-0.5 text-[10px] font-black text-white">
+                            طوارئ 24 ساعة
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                          isQuoted
+                            ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-violet-600/15 text-violet-700 dark:text-violet-300'
+                        }`}
+                      >
+                        {isQuoted ? 'تم إرسال التسعيرة — بانتظار اعتماد الإدارة' : 'بانتظار تسعيرك'}
+                      </span>
                     </div>
                     <div>
                       <h3 className="text-sm font-black text-[var(--text-primary)]">{order.service_name}</h3>
@@ -1572,74 +1750,100 @@ export function WorkerDashboardPage() {
                           {order.details}
                         </p>
                       )}
-                      {order.customer_budget_estimate !== null && order.customer_budget_estimate !== undefined && (
-                        <p className="mt-1.5 font-black text-emerald-700 dark:text-emerald-300">
-                          الميزانية التقريبية للعميل: {formatYer(order.customer_budget_estimate)}
-                        </p>
-                      )}
+                      {!isQuoted &&
+                        order.customer_budget_estimate !== null &&
+                        order.customer_budget_estimate !== undefined && (
+                          <p className="mt-1.5 font-black text-emerald-700 dark:text-emerald-300">
+                            الميزانية التقريبية للعميل: {formatYer(order.customer_budget_estimate)}
+                          </p>
+                        )}
                     </div>
 
-                    {!isReadOnly && (
-                      <div className="space-y-2">
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          <input
-                            type="number"
-                            min={0}
-                            value={draft.wage}
-                            onChange={(e) =>
-                              setQuoteDraft((p) => ({
-                                ...p,
-                                [order.id]: { ...draft, wage: e.target.value },
-                              }))
-                            }
-                            placeholder="سعرك المطلوب (ر.ي)"
-                            className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 font-black outline-none"
-                          />
+                    {isQuoted ? (
+                      <div className="space-y-1.5 rounded-2xl border border-emerald-500/30 bg-[var(--surface-card)] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-[var(--text-secondary)]">أجرتك المرسلة</span>
+                          <strong className="text-sm font-black text-emerald-700 dark:text-emerald-300">
+                            {formatYer(order.worker_wage)}
+                          </strong>
+                        </div>
+                        {order.proposed_worker_schedule && (
+                          <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                            الموعد المقترح: <span className="text-[var(--text-primary)]">{order.proposed_worker_schedule}</span>
+                          </p>
+                        )}
+                        <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                          بانتظار مراجعة واعتماد إدارة عون وعرض السعر على العميل.
+                        </p>
+                      </div>
+                    ) : (
+                      !isReadOnly && (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <input
+                              type="number"
+                              min={0}
+                              value={draft.wage}
+                              onChange={(e) =>
+                                setQuoteDraft((p) => ({
+                                  ...p,
+                                  [order.id]: { ...draft, wage: e.target.value },
+                                }))
+                              }
+                              placeholder="سعرك المطلوب (ر.ي)"
+                              className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 font-black outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={draft.schedule}
+                              onChange={(e) =>
+                                setQuoteDraft((p) => ({
+                                  ...p,
+                                  [order.id]: { ...draft, schedule: e.target.value },
+                                }))
+                              }
+                              placeholder="الموعد المقترح (مثال: غداً 9 ص)"
+                              className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 outline-none"
+                            />
+                          </div>
                           <input
                             type="text"
-                            value={draft.schedule}
+                            value={draft.declineReason}
                             onChange={(e) =>
                               setQuoteDraft((p) => ({
                                 ...p,
-                                [order.id]: { ...draft, schedule: e.target.value },
+                                [order.id]: { ...draft, declineReason: e.target.value },
                               }))
                             }
-                            placeholder="الموعد المقترح (مثال: غداً 9 ص)"
-                            className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 outline-none"
+                            placeholder="سبب الاعتذار (اختياري في حال الاعتذار)"
+                            className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 outline-none"
                           />
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={isSubmittingQuote || isDecliningQuote}
+                              onClick={() => void handleSubmitQuote(order.id)}
+                              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2.5 font-black text-white hover:bg-violet-700 disabled:opacity-60"
+                            >
+                              {isSubmittingQuote ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Send className="h-3.5 w-3.5" />
+                              )}
+                              <span>{isSubmittingQuote ? 'جارٍ الإرسال...' : 'إرسال السعر والموعد'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSubmittingQuote || isDecliningQuote}
+                              onClick={() => void handleDeclineQuote(order.id)}
+                              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 font-black text-rose-700 disabled:opacity-60 dark:text-rose-300"
+                            >
+                              {isDecliningQuote && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                              <span>{isDecliningQuote ? 'جارٍ الاعتذار...' : 'اعتذار'}</span>
+                            </button>
+                          </div>
                         </div>
-                        <input
-                          type="text"
-                          value={draft.declineReason}
-                          onChange={(e) =>
-                            setQuoteDraft((p) => ({
-                              ...p,
-                              [order.id]: { ...draft, declineReason: e.target.value },
-                            }))
-                          }
-                          placeholder="سبب الاعتذار (اختياري في حال الاعتذار)"
-                          className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 py-2 outline-none"
-                        />
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            disabled={busyMessage === `quote-${order.id}`}
-                            onClick={() => void handleSubmitQuote(order.id)}
-                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2.5 font-black text-white hover:bg-violet-700 disabled:opacity-50"
-                          >
-                            <Send className="h-3.5 w-3.5" />
-                            <span>إرسال السعر والموعد</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyMessage === `decline-${order.id}`}
-                            onClick={() => void handleDeclineQuote(order.id)}
-                            className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 font-black text-rose-700 dark:text-rose-300"
-                          >
-                            اعتذار
-                          </button>
-                        </div>
-                      </div>
+                      )
                     )}
                   </article>
                 );
@@ -1647,7 +1851,7 @@ export function WorkerDashboardPage() {
             </div>
           )}
 
-          {activeAndHistoryOrders.length === 0 ? (
+          {awaitingQuoteOrders.length === 0 && activeAndHistoryOrders.length === 0 ? (
             <div className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] p-8 text-center shadow-[var(--shadow-card)]">
               <p className="text-sm font-black text-[var(--text-primary)]">
                 لا توجد مهام مسندة إليك حالياً
@@ -1756,7 +1960,12 @@ export function WorkerDashboardPage() {
                             disabled={busyMessage === `step-${order.id}`}
                             className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-cyan-600 px-4 py-3 text-xs font-black text-white hover:bg-cyan-700 disabled:opacity-60"
                           >
-                            <span>في الطريق للموقع</span>
+                            {busyMessage === `step-${order.id}` && (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            )}
+                            <span>
+                              {busyMessage === `step-${order.id}` ? 'جارٍ التحديث...' : 'في الطريق للموقع'}
+                            </span>
                           </button>
                         )}
                         {order.status === 'on_the_way' && (
@@ -1766,7 +1975,12 @@ export function WorkerDashboardPage() {
                             disabled={busyMessage === `step-${order.id}`}
                             className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-teal-600 px-4 py-3 text-xs font-black text-white hover:bg-teal-700 disabled:opacity-60"
                           >
-                            <span>وصلت إلى الموقع</span>
+                            {busyMessage === `step-${order.id}` && (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            )}
+                            <span>
+                              {busyMessage === `step-${order.id}` ? 'جارٍ التحديث...' : 'وصلت إلى الموقع'}
+                            </span>
                           </button>
                         )}
                         {order.status === 'arrived' && (
@@ -1776,8 +1990,16 @@ export function WorkerDashboardPage() {
                             disabled={busyMessage === order.id}
                             className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-xs font-black text-white hover:bg-emerald-700 disabled:opacity-60"
                           >
-                            <CheckCircle2 className="h-4 w-4" />
-                            <span>تم إنجاز الطلب — يرجى مراجعة وتحويل المبلغ</span>
+                            {busyMessage === order.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-4 w-4" />
+                            )}
+                            <span>
+                              {busyMessage === order.id
+                                ? 'جارٍ الإرسال...'
+                                : 'تم إنجاز الطلب — يرجى مراجعة وتحويل المبلغ'}
+                            </span>
                           </button>
                         )}
                       </div>

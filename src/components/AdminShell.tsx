@@ -11,6 +11,8 @@ import {
   ShieldCheck,
   UserCheck,
   Users,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   AdminShellContext,
@@ -18,9 +20,15 @@ import {
   type AdminShellBadges,
   type AdminTabKey,
 } from '../context/admin-shell-context';
+import type { AdminRealtimeConnectionMode } from '../hooks/useAdminRealtime';
 import { dataAdapter } from '../services/dataService';
 import type { AuthSession } from '../types';
 import { getAdminRoleLabel, hasAdminAccess } from '../utils/adminPermissions';
+import {
+  getAdminSoundEnabled,
+  playAdminNotificationTone,
+  setAdminSoundEnabled,
+} from '../utils/adminSound';
 import { AdminBottomNav } from './AdminBottomNav';
 import { DemoPreviewBanner } from './DemoPreviewBanner';
 import { Logo } from './Logo';
@@ -50,7 +58,12 @@ function resolveAdminTab(search: string): AdminTabKey {
 function resolveMoreSection(search: string): AdminMoreSection | null {
   try {
     const param = new URLSearchParams(search).get('section');
-    if (param === 'catalog' || param === 'notifications' || param === 'settings') {
+    if (
+      param === 'catalog' ||
+      param === 'notifications' ||
+      param === 'safety' ||
+      param === 'settings'
+    ) {
       return param;
     }
   } catch {
@@ -58,6 +71,14 @@ function resolveMoreSection(search: string): AdminMoreSection | null {
   }
   return null;
 }
+
+const EMPTY_BADGES: AdminShellBadges = {
+  ordersActionCount: 0,
+  profilesReviewCount: 0,
+  safetyAlertCount: 0,
+  unreviewedViolationsCount: 0,
+  pendingDeletionsCount: 0,
+};
 
 const SIDEBAR_MAIN_ITEMS: ReadonlyArray<{
   key: AdminTabKey;
@@ -78,6 +99,7 @@ const SIDEBAR_MORE_LINKS: ReadonlyArray<{
 }> = [
   { section: 'catalog', label: 'الفئات والمهن والمناطق', icon: FolderCog },
   { section: 'notifications', label: 'إرسال الإشعارات', icon: Bell },
+  { section: 'safety', label: 'السلامة وطلبات حذف الحساب', icon: ShieldCheck },
   { section: 'settings', label: 'الإعدادات والمحفظة', icon: Settings },
 ];
 
@@ -98,10 +120,20 @@ export function AdminShell({ children }: AdminShellProps) {
 
   const [authChecked, setAuthChecked] = useState(false);
   const [session, setSession] = useState<AuthSession | null>(null);
-  const [badges, setBadges] = useState<AdminShellBadges>({
-    ordersActionCount: 0,
-    profilesReviewCount: 0,
-  });
+  const [badges, setBadges] = useState<AdminShellBadges>(EMPTY_BADGES);
+  const [realtimeStatus, setRealtimeStatus] = useState<AdminRealtimeConnectionMode>('idle');
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => getAdminSoundEnabled());
+
+  const toggleSound = useCallback(() => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      setAdminSoundEnabled(next);
+      if (next) {
+        playAdminNotificationTone();
+      }
+      return next;
+    });
+  }, []);
 
   // تبديل manifest إلى manifest-admin.json ديناميكياً لمسارات /admin* فقط
   useEffect(() => {
@@ -132,11 +164,11 @@ export function AdminShell({ children }: AdminShellProps) {
         return current;
       }
       setSession(null);
-      setBadges({ ordersActionCount: 0, profilesReviewCount: 0 });
+      setBadges(EMPTY_BADGES);
       return null;
     } catch {
       setSession(null);
-      setBadges({ ordersActionCount: 0, profilesReviewCount: 0 });
+      setBadges(EMPTY_BADGES);
       return null;
     } finally {
       setAuthChecked(true);
@@ -153,13 +185,13 @@ export function AdminShell({ children }: AdminShellProps) {
           setSession(current);
         } else {
           setSession(null);
-          setBadges({ ordersActionCount: 0, profilesReviewCount: 0 });
+          setBadges(EMPTY_BADGES);
         }
       })
       .catch(() => {
         if (active) {
           setSession(null);
-          setBadges({ ordersActionCount: 0, profilesReviewCount: 0 });
+          setBadges(EMPTY_BADGES);
         }
       })
       .finally(() => {
@@ -172,7 +204,7 @@ export function AdminShell({ children }: AdminShellProps) {
         setSession(next);
       } else {
         setSession(null);
-        setBadges({ ordersActionCount: 0, profilesReviewCount: 0 });
+        setBadges(EMPTY_BADGES);
       }
       setAuthChecked(true);
     });
@@ -186,7 +218,8 @@ export function AdminShell({ children }: AdminShellProps) {
   const signOutAdmin = useCallback(async () => {
     await dataAdapter.signOut();
     setSession(null);
-    setBadges({ ordersActionCount: 0, profilesReviewCount: 0 });
+    setBadges(EMPTY_BADGES);
+    setRealtimeStatus('idle');
     navigate('/admin/login', { replace: true });
   }, [navigate]);
 
@@ -196,6 +229,17 @@ export function AdminShell({ children }: AdminShellProps) {
   const activeTab = resolveAdminTab(location.search);
   const activeMoreSection = resolveMoreSection(location.search);
   const logoTarget = hasAdminSession ? '/admin?tab=dashboard' : '/admin/login';
+
+  const totalPending =
+    badges.ordersActionCount + badges.profilesReviewCount + badges.safetyAlertCount;
+
+  useEffect(() => {
+    if (hasAdminSession && !isLoginRoute && totalPending > 0) {
+      document.title = `(${totalPending}) لوحة عون`;
+    } else {
+      document.title = 'عون — لوحة الإدارة';
+    }
+  }, [hasAdminSession, isLoginRoute, totalPending]);
 
   const handleSelectTab = (tab: AdminTabKey) => {
     navigate(`/admin?tab=${tab}`, { replace: true });
@@ -215,6 +259,10 @@ export function AdminShell({ children }: AdminShellProps) {
         session,
         badges,
         setBadges,
+        realtimeStatus,
+        setRealtimeStatus,
+        soundEnabled,
+        toggleSound,
         refreshSession,
         signOutAdmin,
       }}
@@ -226,8 +274,8 @@ export function AdminShell({ children }: AdminShellProps) {
             aria-label="قائمة لوحة الإدارة الجانبية"
             className="hidden lg:fixed lg:inset-y-0 lg:right-0 lg:z-40 lg:flex lg:w-64 lg:flex-col lg:border-l lg:border-[var(--border-soft)] lg:bg-[var(--surface-card)] lg:shadow-[var(--shadow-card)]"
           >
-            {/* شعار وهوية الإدارة */}
-            <div className="border-b border-[var(--border-soft)] p-4">
+            {/* شعار وهوية الإدارة + مؤشر البث المباشر وزر الصوت */}
+            <div className="space-y-2.5 border-b border-[var(--border-soft)] p-4">
               <Link
                 to={logoTarget}
                 className="flex items-center gap-2.5 transition hover:opacity-90"
@@ -244,6 +292,39 @@ export function AdminShell({ children }: AdminShellProps) {
                   </span>
                 </div>
               </Link>
+
+              <div className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--surface-bg)] px-2.5 py-1.5">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--text-secondary)]">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      realtimeStatus === 'live'
+                        ? 'animate-pulse bg-emerald-500'
+                        : realtimeStatus === 'connecting'
+                          ? 'animate-pulse bg-amber-500'
+                          : 'bg-sky-500'
+                    }`}
+                  />
+                  <span>{realtimeStatus === 'live' ? 'مباشر' : 'تحديث تلقائي'}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleSound}
+                  aria-label={soundEnabled ? 'كتم صوت التنبيهات' : 'تشغيل صوت التنبيهات'}
+                  title={soundEnabled ? 'صوت التنبيهات مفعّل (اضغط للكتم)' : 'صوت التنبيهات مكتوم (اضغط للتشغيل)'}
+                  className={`inline-flex items-center gap-1 rounded-xl px-2 py-1 text-[10px] font-black transition ${
+                    soundEnabled
+                      ? 'bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+                      : 'bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {soundEnabled ? (
+                    <Volume2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <VolumeX className="h-3.5 w-3.5" />
+                  )}
+                  <span>{soundEnabled ? 'الصوت' : 'مكتوم'}</span>
+                </button>
+              </div>
             </div>
 
             {/* الأقسام الرئيسية الخمسة */}
@@ -256,7 +337,9 @@ export function AdminShell({ children }: AdminShellProps) {
                     ? badges.ordersActionCount
                     : item.key === 'profiles'
                       ? badges.profilesReviewCount
-                      : 0;
+                      : item.key === 'more'
+                        ? badges.safetyAlertCount
+                        : 0;
 
                 return (
                   <button
@@ -300,19 +383,27 @@ export function AdminShell({ children }: AdminShellProps) {
                   {SIDEBAR_MORE_LINKS.map((sub) => {
                     const SubIcon = sub.icon;
                     const active = activeTab === 'more' && activeMoreSection === sub.section;
+                    const subBadge = sub.section === 'safety' ? badges.safetyAlertCount : 0;
                     return (
                       <button
                         key={sub.section}
                         type="button"
                         onClick={() => handleSelectMoreSection(sub.section)}
-                        className={`flex w-full items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                           active
                             ? 'bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]'
                             : 'text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)]'
                         }`}
                       >
-                        <SubIcon className="h-4 w-4 shrink-0" />
-                        <span className="truncate">{sub.label}</span>
+                        <span className="inline-flex min-w-0 items-center gap-2">
+                          <SubIcon className="h-4 w-4 shrink-0" />
+                          <span className="truncate">{sub.label}</span>
+                        </span>
+                        {subBadge > 0 && (
+                          <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                            {subBadge > 99 ? '99+' : subBadge}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -375,6 +466,42 @@ export function AdminShell({ children }: AdminShellProps) {
               </Link>
 
               <div className="flex shrink-0 items-center gap-1.5">
+                {showNavigation && (
+                  <>
+                    <span
+                      title={realtimeStatus === 'live' ? 'اتصال مباشر لحظي' : 'تحديث تلقائي صامت'}
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-soft)] bg-[var(--surface-muted)] px-2 py-1 text-[10px] font-extrabold text-[var(--text-secondary)]"
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          realtimeStatus === 'live'
+                            ? 'animate-pulse bg-emerald-500'
+                            : realtimeStatus === 'connecting'
+                              ? 'animate-pulse bg-amber-500'
+                              : 'bg-sky-500'
+                        }`}
+                      />
+                      <span>{realtimeStatus === 'live' ? 'مباشر' : 'تلقائي'}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={toggleSound}
+                      aria-label={soundEnabled ? 'كتم صوت التنبيهات' : 'تشغيل صوت التنبيهات'}
+                      title={soundEnabled ? 'كتم الصوت' : 'تشغيل الصوت'}
+                      className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-soft)] transition ${
+                        soundEnabled
+                          ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-[var(--surface-muted)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {soundEnabled ? (
+                        <Volume2 className="h-4 w-4" />
+                      ) : (
+                        <VolumeX className="h-4 w-4" />
+                      )}
+                    </button>
+                  </>
+                )}
                 <ThemeToggle compact />
               </div>
             </div>

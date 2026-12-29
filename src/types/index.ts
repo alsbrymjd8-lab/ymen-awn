@@ -637,6 +637,7 @@ export interface WorkerOrderView {
   is_remote_service?: boolean;
   scheduled_at_note: string | null;
   proposed_worker_schedule?: string | null;
+  worker_quoted_at?: string | null;
   is_emergency: boolean;
   details?: string | null;
   trade_extra_answers?: Record<string, unknown> | null;

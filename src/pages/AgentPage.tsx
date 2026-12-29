@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import type { AgentTabKey } from '../components/AgentBottomNav';
 import { AgentPwaShortcutModal } from '../components/AgentPwaShortcutModal';
-import { useAppFeedback } from '../components/ui/AppFeedback';
+import { useAppFeedback } from '../context/app-feedback-context';
 import { DefaultAvatar } from '../components/DefaultAvatar';
 import { TiltCard } from '../components/TiltCard';
 import { WorkerRegistrationForm } from '../components/WorkerRegistrationForm';
@@ -165,10 +165,8 @@ export function AgentPage() {
     },
     [showAlert]
   );
-  const [toast, setToastRaw] = useState('');
   const setToast = useCallback(
     (msg: string) => {
-      setToastRaw(msg);
       if (msg) showToast(msg);
     },
     [showToast]
@@ -250,21 +248,26 @@ export function AgentPage() {
     [setSearchParams]
   );
 
-  const loadAgentData = useCallback(async () => {
+  const loadAgentData = useCallback(async (opts?: { silent?: boolean }) => {
     if (!hasAgentSession) return;
-    setLoadingData(true);
-    setDataError('');
+    const silent = Boolean(opts?.silent);
+    if (!silent) {
+      setLoadingData(true);
+      setDataError('');
+    }
     try {
       const payload = await dataAdapter.getAgentRegisteredWorkers();
       setWorkers(payload.workers);
       setStats(payload.stats);
       setActionRequiredCount((payload.stats.needs_docs ?? 0) + (payload.stats.rejected ?? 0));
     } catch (err) {
-      setDataError(
-        err instanceof Error ? err.message : 'تعذّر تحميل بيانات سجل المندوب حالياً.'
-      );
+      if (!silent) {
+        setDataError(
+          err instanceof Error ? err.message : 'تعذّر تحميل بيانات سجل المندوب حالياً.'
+        );
+      }
     } finally {
-      setLoadingData(false);
+      if (!silent) setLoadingData(false);
     }
   }, [hasAgentSession, setActionRequiredCount, setDataError]);
 
@@ -547,26 +550,6 @@ export function AgentPage() {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-2xl space-y-4 overflow-x-clip px-3.5 pb-[max(7.5rem,calc(6.5rem+env(safe-area-inset-bottom)))] pt-4 sm:px-6 sm:pt-6">
-      {toast && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/12 px-4 py-3 text-xs font-bold text-emerald-700 dark:text-emerald-300"
-        >
-          <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>{toast}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => setToast('')}
-            aria-label="إخفاء التنبيه"
-            className="rounded-lg p-0.5 hover:bg-emerald-500/20"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
       {dataError && (
         <div
           role="alert"
@@ -818,9 +801,8 @@ export function AgentPage() {
                 agentName={profile.full_name}
                 onSuccess={(result) => {
                   setRegisteredSuccess({ fullName: result.fullName });
-                showToast(`تم تسجيل «${result.fullName}» بنجاح وإرساله للمراجعة.`);
-                  void loadAgentData();
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  showToast(`تم تسجيل «${result.fullName}» بنجاح وإرساله للمراجعة.`);
+                  void loadAgentData({ silent: true });
                 }}
               />
             </>

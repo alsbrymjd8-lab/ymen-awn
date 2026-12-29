@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { ImagePreviewModal } from '../components/ImagePreviewModal';
 import { AdminDashboardTab } from '../components/admin/AdminDashboardTab';
@@ -9,11 +9,16 @@ import { WorkersTab, type ProfilesFilterKey } from '../components/admin/WorkersT
 import {
   useAdminShell,
   type AdminMoreSection,
+  type AdminShellBadges,
   type AdminTabKey,
 } from '../context/admin-shell-context';
+import { useAppFeedback } from '../context/app-feedback-context';
+import { useAdminRealtime } from '../hooks/useAdminRealtime';
 import { dataAdapter } from '../services/dataService';
 import type {
+  AccountDeletionRequestRecord,
   AppSettings,
+  ChatViolationRecord,
   District,
   Governorate,
   OrderRecord,
@@ -74,7 +79,12 @@ const VALID_PROFILE_FILTERS = new Set<ProfilesFilterKey>([
   'reactivation_requested',
 ]);
 
-function computeBadges(orders: OrderRecord[], workers: WorkerRecord[]) {
+function computeBadges(
+  orders: OrderRecord[],
+  workers: WorkerRecord[],
+  violations: ChatViolationRecord[],
+  deletionRequests: AccountDeletionRequestRecord[]
+): AdminShellBadges {
   // عدد الطلبات التي تحتاج إجراءً (بدون تكرار الطلب الواحد)
   const ordersActionCount = orders.filter(
     (o) =>
@@ -93,17 +103,40 @@ function computeBadges(orders: OrderRecord[], workers: WorkerRecord[]) {
       Boolean(w.reactivation_requested_at)
   ).length;
 
-  return { ordersActionCount, profilesReviewCount };
+  const unreviewedViolationsCount = violations.filter((v) => !v.is_reviewed).length;
+  const pendingDeletionsCount = deletionRequests.filter(
+    (r) => r.status === 'pending' || r.status === 'processing'
+  ).length;
+
+  return {
+    ordersActionCount,
+    profilesReviewCount,
+    unreviewedViolationsCount,
+    pendingDeletionsCount,
+    safetyAlertCount: unreviewedViolationsCount + pendingDeletionsCount,
+  };
 }
 
 export function AdminPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { authChecked, hasAdminSession, session, setBadges, signOutAdmin } =
-    useAdminShell();
+  const {
+    authChecked,
+    hasAdminSession,
+    session,
+    badges,
+    setBadges,
+    setRealtimeStatus,
+    soundEnabled,
+    signOutAdmin,
+  } = useAdminShell();
+  const { showToast } = useAppFeedback();
 
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [workers, setWorkers] = useState<WorkerRecord[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [violations, setViolations] = useState<ChatViolationRecord[]>([]);
+  const [deletionRequests, setDeletionRequests] = useState<AccountDeletionRequestRecord[]>([]);
+  const [safetyRefreshKey, setSafetyRefreshKey] = useState(0);
   const [governorates, setGovernorates] = useState<Governorate[]>([]);
   const [districts, setDistricts] = useState<District[]>([]);
   const [categories, setCategories] = useState<TradeCategory[]>([]);
@@ -114,6 +147,7 @@ export function AdminPage() {
   const [previewImg, setPreviewImg] = useState<{ src: string; title: string } | null>(
     null
   );
+  const silentRefreshInFlightRef = useRef(false);
 
   const rawTab = searchParams.get('tab');
   const activeTab: AdminTabKey =
@@ -143,10 +177,18 @@ export function AdminPage() {
       ? rawMoreSection
       : null;
 
-  const refreshData = useCallback(async () => {
-    setLoadError('');
+  const refreshData = useCallback(async (opts?: { silent?: boolean }) => {
+    const silent = Boolean(opts?.silent);
+    if (silent && silentRefreshInFlightRef.current) {
+      return;
+    }
+    if (silent) {
+      silentRefreshInFlightRef.current = true;
+    } else {
+      setLoadError('');
+    }
     try {
-      const [o, w, p, g, d, c, t, s] = await Promise.all([
+      const [o, w, p, g, d, c, t, s, cv, dr] = await Promise.all([
         dataAdapter.listAllOrders(),
         dataAdapter.listAllWorkers(),
         dataAdapter.listProfiles(),
@@ -155,6 +197,10 @@ export function AdminPage() {
         dataAdapter.getTradeCategories(true),
         dataAdapter.getTrades(undefined, true),
         dataAdapter.getSettings(),
+        dataAdapter.adminListChatViolations().catch(() => [] as ChatViolationRecord[]),
+        dataAdapter
+          .adminListAccountDeletionRequests()
+          .catch(() => [] as AccountDeletionRequestRecord[]),
       ]);
       setOrders(o);
       setWorkers(w);
@@ -164,15 +210,31 @@ export function AdminPage() {
       setCategories(c);
       setTrades(t);
       setSettings(s);
-      setBadges(computeBadges(o, w));
+      setViolations(cv);
+      setDeletionRequests(dr);
     } catch (err) {
-      setLoadError(
-        err instanceof Error ? err.message : 'تعذّر تحميل بيانات لوحة الإدارة.'
-      );
+      if (!silent) {
+        setLoadError(
+          err instanceof Error ? err.message : 'تعذّر تحميل بيانات لوحة الإدارة.'
+        );
+      }
     } finally {
-      setLoading(false);
+      if (silent) {
+        silentRefreshInFlightRef.current = false;
+      } else {
+        setLoading(false);
+      }
     }
-  }, [setBadges]);
+  }, []);
+
+  const refreshViolationsOnly = useCallback(async () => {
+    try {
+      const cv = await dataAdapter.adminListChatViolations();
+      setViolations(cv);
+    } catch {
+      // ignore transient error
+    }
+  }, []);
 
   useEffect(() => {
     if (!hasAdminSession) return;
@@ -186,8 +248,12 @@ export function AdminPage() {
       dataAdapter.getTradeCategories(true),
       dataAdapter.getTrades(undefined, true),
       dataAdapter.getSettings(),
+      dataAdapter.adminListChatViolations().catch(() => [] as ChatViolationRecord[]),
+      dataAdapter
+        .adminListAccountDeletionRequests()
+        .catch(() => [] as AccountDeletionRequestRecord[]),
     ])
-      .then(([o, w, p, g, d, c, t, s]) => {
+      .then(([o, w, p, g, d, c, t, s, cv, dr]) => {
         if (!active) return;
         setOrders(o);
         setWorkers(w);
@@ -197,7 +263,8 @@ export function AdminPage() {
         setCategories(c);
         setTrades(t);
         setSettings(s);
-        setBadges(computeBadges(o, w));
+        setViolations(cv);
+        setDeletionRequests(dr);
         setLoadError('');
       })
       .catch((err) => {
@@ -212,7 +279,58 @@ export function AdminPage() {
     return () => {
       active = false;
     };
-  }, [hasAdminSession, setBadges]);
+  }, [hasAdminSession]);
+
+  const computedBadges = useMemo(
+    () => computeBadges(orders, workers, violations, deletionRequests),
+    [orders, workers, violations, deletionRequests]
+  );
+
+  useEffect(() => {
+    if (!hasAdminSession) return;
+    setBadges(computedBadges);
+  }, [hasAdminSession, computedBadges, setBadges]);
+
+  const handleSilentRefresh = useCallback(
+    () => refreshData({ silent: true }),
+    [refreshData]
+  );
+
+  const handleSafetyEvent = useCallback(() => {
+    setSafetyRefreshKey((k) => k + 1);
+  }, []);
+
+  const { connectionMode, markOrderKnown } = useAdminRealtime({
+    enabled: hasAdminSession,
+    initialLoaded: !loading,
+    orders,
+    workers,
+    violations,
+    deletionRequests,
+    soundEnabled,
+    showToast,
+    onSilentRefresh: handleSilentRefresh,
+    onSafetyEvent: handleSafetyEvent,
+  });
+
+  useEffect(() => {
+    setRealtimeStatus(connectionMode);
+    return () => {
+      setRealtimeStatus('idle');
+    };
+  }, [connectionMode, setRealtimeStatus]);
+
+  const handlePatchOrder = useCallback((orderId: string, patch: Partial<OrderRecord>) => {
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o))
+    );
+  }, []);
+
+  const handlePatchWorker = useCallback((workerId: string, patch: Partial<WorkerRecord>) => {
+    setWorkers((prev) =>
+      prev.map((w) => (w.id === workerId ? { ...w, ...patch } : w))
+    );
+  }, []);
 
   if (!authChecked) {
     return (
@@ -332,6 +450,11 @@ export function AdminPage() {
               onStatusFilterChange={handleOrderStatusFilterChange}
               onEmergencyOnlyChange={handleOrderEmergencyChange}
               onRefresh={refreshData}
+              onPatchOrder={handlePatchOrder}
+              onPatchWorker={handlePatchWorker}
+              onOrderCreated={(orderId) => markOrderKnown(orderId, 'new')}
+              violations={violations}
+              onRefreshViolations={refreshViolationsOnly}
               onPreviewImage={(src, title) => setPreviewImg({ src, title })}
             />
           )}
@@ -345,6 +468,7 @@ export function AdminPage() {
               activeFilter={profileFilter}
               onActiveFilterChange={handleProfileFilterChange}
               onRefresh={refreshData}
+              onPatchWorker={handlePatchWorker}
               onPreviewImage={(src, title) => setPreviewImg({ src, title })}
             />
           )}
@@ -353,7 +477,7 @@ export function AdminPage() {
             <AgentsTab
               profiles={profiles}
               workers={workers}
-              onRefresh={refreshData}
+              onRefresh={handleSilentRefresh}
             />
           )}
 
@@ -370,7 +494,10 @@ export function AdminPage() {
               workers={workers}
               orders={orders}
               settings={settings}
-              onRefresh={refreshData}
+              badges={badges}
+              safetyRefreshKey={safetyRefreshKey}
+              onSafetyChanged={() => void handleSilentRefresh()}
+              onRefresh={handleSilentRefresh}
             />
           )}
         </>

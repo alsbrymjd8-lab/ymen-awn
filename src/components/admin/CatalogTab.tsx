@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { dataAdapter } from '../../services/dataService';
-import { useAppFeedback } from '../ui/AppFeedback';
+import { useAppFeedback } from '../../context/app-feedback-context';
 import type { District, Governorate, Trade, TradeCategory } from '../../types';
 import {
   findExactNormalizedTradeMatch,

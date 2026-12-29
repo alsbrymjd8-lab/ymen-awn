@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { AdminRealtimeConnectionMode } from '../hooks/useAdminRealtime';
 import type { AuthSession } from '../types';
 
 export type AdminTabKey = 'dashboard' | 'orders' | 'profiles' | 'agents' | 'more';
@@ -7,6 +8,9 @@ export type AdminMoreSection = 'catalog' | 'notifications' | 'safety' | 'setting
 export interface AdminShellBadges {
   ordersActionCount: number;
   profilesReviewCount: number;
+  safetyAlertCount: number;
+  unreviewedViolationsCount: number;
+  pendingDeletionsCount: number;
 }
 
 export interface AdminShellContextValue {
@@ -15,6 +19,10 @@ export interface AdminShellContextValue {
   session: AuthSession | null;
   badges: AdminShellBadges;
   setBadges: (badges: AdminShellBadges) => void;
+  realtimeStatus: AdminRealtimeConnectionMode;
+  setRealtimeStatus: (mode: AdminRealtimeConnectionMode) => void;
+  soundEnabled: boolean;
+  toggleSound: () => void;
   refreshSession: () => Promise<AuthSession | null>;
   signOutAdmin: () => Promise<void>;
 }

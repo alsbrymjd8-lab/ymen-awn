@@ -32,7 +32,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { dataAdapter } from '../../services/dataService';
-import { useAppFeedback } from '../ui/AppFeedback';
+import { useAppFeedback } from '../../context/app-feedback-context';
 import type {
   AppSettings,
   CandidateWorkerView,
@@ -173,7 +173,12 @@ interface OrdersTabProps {
   emergencyOnly: boolean;
   onStatusFilterChange: (next: 'all' | OrderStatusV2) => void;
   onEmergencyOnlyChange: (next: boolean) => void;
-  onRefresh: () => Promise<void>;
+  onRefresh: (opts?: { silent?: boolean }) => Promise<void>;
+  onPatchOrder?: (orderId: string, patch: Partial<OrderRecord>) => void;
+  onPatchWorker?: (workerId: string, patch: Partial<WorkerRecord>) => void;
+  onOrderCreated?: (orderId: string) => void;
+  violations?: ChatViolationRecord[];
+  onRefreshViolations?: () => Promise<void>;
   onPreviewImage: (src: string, title: string) => void;
 }
 
@@ -187,7 +192,9 @@ interface OrderEditorProps {
   tradeName: string;
   generalArea: string;
   orderViolations: ChatViolationRecord[];
-  onRefresh: () => Promise<void>;
+  onRefresh: (opts?: { silent?: boolean }) => Promise<void>;
+  onPatchOrder?: (orderId: string, patch: Partial<OrderRecord>) => void;
+  onPatchWorker?: (workerId: string, patch: Partial<WorkerRecord>) => void;
   onRefreshViolations: () => Promise<void>;
   onPreviewImage: (src: string, title: string) => void;
 }
@@ -255,6 +262,8 @@ function DailyOrderEditor({
   generalArea,
   orderViolations,
   onRefresh,
+  onPatchOrder,
+  onPatchWorker,
   onRefreshViolations,
   onPreviewImage,
 }: OrderEditorProps) {
@@ -359,18 +368,14 @@ function DailyOrderEditor({
   const { showAlert, showToast } = useAppFeedback();
   const [busy, setBusy] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
-  const [msg, setMsgRaw] = useState('');
-  const [errMsg, setErrMsgRaw] = useState('');
   const setMsg = useCallback(
     (text: string) => {
-      setMsgRaw(text);
       if (text) showToast(text);
     },
     [showToast]
   );
   const setErrMsg = useCallback(
     (text: string) => {
-      setErrMsgRaw(text);
       if (text) showAlert(text);
     },
     [showAlert]
@@ -543,13 +548,16 @@ function DailyOrderEditor({
     after?: () => Promise<void>
   ) => {
     setBusy(true);
-    setMsg('');
-    setErrMsg('');
     try {
       await dataAdapter.adminUpdateOrder(order.id, patch);
-      if (after) await after();
+      onPatchOrder?.(order.id, patch);
+      if (after) {
+        void after().catch((err) => {
+          console.warn('[Awn Order Action] Background follow-up failed:', err);
+        });
+      }
       setMsg(successText);
-      await onRefresh();
+      void onRefresh({ silent: true });
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : 'تعذّر تنفيذ العملية.');
     } finally {
@@ -655,12 +663,12 @@ function DailyOrderEditor({
 
   const handleSuspendViolatingWorker = async (workerId: string, violationId: string) => {
     setBusy(true);
-    setErrMsg('');
     try {
       await dataAdapter.adminUpdateWorker(workerId, { status: 'suspended' });
       await dataAdapter.adminMarkChatViolationReviewed(violationId);
+      onPatchWorker?.(workerId, { status: 'suspended' });
       setMsg('تم حظر/إيقاف مقدّم الخدمة وتحديد المخالفة كمراجَعة.');
-      await Promise.all([onRefresh(), onRefreshViolations()]);
+      void Promise.all([onRefresh({ silent: true }), onRefreshViolations()]);
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : 'تعذّر إيقاف مقدّم الخدمة.');
     } finally {
@@ -734,17 +742,6 @@ function DailyOrderEditor({
 
   return (
     <div className="space-y-3 border-t border-[var(--border-soft)] bg-[var(--surface-bg)]/55 p-3.5 text-xs sm:p-4">
-      {msg && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 font-bold text-emerald-700 dark:text-emerald-300">
-          {msg}
-        </div>
-      )}
-      {errMsg && (
-        <div className="rounded-xl border border-[var(--brand-emergency)]/35 bg-[var(--brand-emergency-soft)] px-3.5 py-2 font-bold text-[var(--brand-emergency)]">
-          {errMsg}
-        </div>
-      )}
-
       {order.status === 'worker_quoted' && (
         <div className="flex items-start gap-2 rounded-2xl border border-fuchsia-500/40 bg-fuchsia-500/10 p-3 font-bold text-fuchsia-800 dark:text-fuchsia-200">
           <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
@@ -1888,8 +1885,9 @@ function EmployeeB2bOrderEditor({
   approvedWorkers,
   settings,
   onRefresh,
+  onPatchOrder,
   onPreviewImage,
-}: Omit<OrderEditorProps, 'trades' | 'districts' | 'tradeName' | 'orderViolations' | 'onRefreshViolations'>) {
+}: Omit<OrderEditorProps, 'trades' | 'districts' | 'tradeName' | 'orderViolations' | 'onRefreshViolations' | 'onPatchWorker'>) {
   const employeeWorkers = useMemo(
     () => approvedWorkers.filter((w) => w.worker_category === 'employee'),
     [approvedWorkers]
@@ -1907,18 +1905,14 @@ function EmployeeB2bOrderEditor({
   const { showAlert, showToast } = useAppFeedback();
   const [busy, setBusy] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
-  const [msg, setMsgRaw] = useState('');
-  const [errMsg, setErrMsgRaw] = useState('');
   const setMsg = useCallback(
     (text: string) => {
-      setMsgRaw(text);
       if (text) showToast(text);
     },
     [showToast]
   );
   const setErrMsg = useCallback(
     (text: string) => {
-      setErrMsgRaw(text);
       if (text) showAlert(text);
     },
     [showAlert]
@@ -1960,12 +1954,11 @@ function EmployeeB2bOrderEditor({
     successText: string
   ) => {
     setBusy(true);
-    setMsg('');
-    setErrMsg('');
     try {
       await dataAdapter.adminUpdateOrder(order.id, patch);
+      onPatchOrder?.(order.id, patch);
       setMsg(successText);
-      await onRefresh();
+      void onRefresh({ silent: true });
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : 'تعذّر تنفيذ العملية.');
     } finally {
@@ -1998,17 +1991,6 @@ function EmployeeB2bOrderEditor({
 
   return (
     <div className="space-y-3 border-t border-[var(--border-soft)] bg-[var(--surface-bg)]/55 p-3.5 text-xs sm:p-4">
-      {msg && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 font-bold text-emerald-700 dark:text-emerald-300">
-          {msg}
-        </div>
-      )}
-      {errMsg && (
-        <div className="rounded-xl border border-[var(--brand-emergency)]/35 bg-[var(--brand-emergency-soft)] px-3.5 py-2 font-bold text-[var(--brand-emergency)]">
-          {errMsg}
-        </div>
-      )}
-
       <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/8 px-3.5 py-2.5 text-[11px] font-bold text-indigo-800 dark:text-indigo-200">
         طلب توظيف شركات (B2B): لا يتضمن دردشة نصية أو خطوات تنفيذ ميدانية أو GPS. عمولة عون على الشركة فقط (الراتب لا يمر عبر المنصة).
       </div>
@@ -2375,29 +2357,41 @@ export function OrdersTab({
   onStatusFilterChange,
   onEmergencyOnlyChange,
   onRefresh,
+  onPatchOrder,
+  onPatchWorker,
+  onOrderCreated,
+  violations: externalViolations,
+  onRefreshViolations: externalRefreshViolations,
   onPreviewImage,
 }: OrdersTabProps) {
   const [orderTypeTab, setOrderTypeTab] = useState<OrderType>('daily');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [violations, setViolations] = useState<ChatViolationRecord[]>([]);
+  const [internalViolations, setInternalViolations] = useState<ChatViolationRecord[]>([]);
   const [phoneModalOpen, setPhoneModalOpen] = useState(false);
 
+  const violations = externalViolations ?? internalViolations;
+
   const loadViolations = useCallback(async () => {
+    if (externalRefreshViolations) {
+      await externalRefreshViolations();
+      return;
+    }
     try {
       const list = await dataAdapter.adminListChatViolations();
-      setViolations(list);
+      setInternalViolations(list);
     } catch {
       // ignore if not ready
     }
-  }, []);
+  }, [externalRefreshViolations]);
 
   useEffect(() => {
+    if (externalViolations !== undefined) return;
     let active = true;
     dataAdapter
       .adminListChatViolations()
       .then((list) => {
-        if (active) setViolations(list);
+        if (active) setInternalViolations(list);
       })
       .catch(() => {
         // ignore if not ready
@@ -2405,7 +2399,7 @@ export function OrdersTab({
     return () => {
       active = false;
     };
-  }, []);
+  }, [externalViolations]);
 
   const tradeMap = useMemo(() => new Map(trades.map((t) => [t.id, t.name])), [trades]);
   const govMap = useMemo(() => new Map(governorates.map((g) => [g.id, g.name])), [governorates]);
@@ -2733,6 +2727,7 @@ export function OrdersTab({
                       settings={settings}
                       generalArea={generalArea}
                       onRefresh={onRefresh}
+                      onPatchOrder={onPatchOrder}
                       onPreviewImage={onPreviewImage}
                     />
                   ) : (
@@ -2751,6 +2746,8 @@ export function OrdersTab({
                       generalArea={generalArea}
                       orderViolations={orderViolations}
                       onRefresh={onRefresh}
+                      onPatchOrder={onPatchOrder}
+                      onPatchWorker={onPatchWorker}
                       onRefreshViolations={loadViolations}
                       onPreviewImage={onPreviewImage}
                     />
@@ -2768,10 +2765,11 @@ export function OrdersTab({
         districts={districts}
         onClose={() => setPhoneModalOpen(false)}
         onCreated={async (receipt) => {
+          onOrderCreated?.(receipt.id);
           setOrderTypeTab('daily');
           onStatusFilterChange('all');
           onEmergencyOnlyChange(false);
-          await onRefresh();
+          await onRefresh({ silent: true });
           setExpandedId(receipt.id);
         }}
       />

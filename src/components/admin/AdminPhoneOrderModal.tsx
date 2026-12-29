@@ -10,7 +10,7 @@ import type {
 } from '../../types';
 import { canonicalYemeniPhone, isValidCanonicalYemeniPhone } from '../../utils/authIdentity';
 import { toArabicNetworkErrorMessage } from '../../utils/networkError';
-import { useAppFeedback } from '../ui/AppFeedback';
+import { useAppFeedback } from '../../context/app-feedback-context';
 
 const CUSTOM_TRADE_VALUE = '__custom__';
 const PREFERRED_TIMES = [

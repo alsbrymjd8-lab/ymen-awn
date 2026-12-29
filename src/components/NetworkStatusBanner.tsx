@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { WifiOff } from 'lucide-react';
-import { useAppFeedback } from './ui/AppFeedback';
+import { useAppFeedback } from '../context/app-feedback-context';
 
 /**
  * شريط حالة الاتصال الذكي — يظهر في أعلى الشاشة فقط عند انقطاع الإنترنت

@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { Logo } from '../components/Logo';
 import { TiltCard } from '../components/TiltCard';
-import { useAppFeedback } from '../components/ui/AppFeedback';
+import { useAppFeedback } from '../context/app-feedback-context';
 import { useAdminShell } from '../context/admin-shell-context';
 import { isDemoMode } from '../lib/supabase';
 import { dataAdapter } from '../services/dataService';
