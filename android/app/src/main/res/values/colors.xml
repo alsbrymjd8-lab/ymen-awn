@@ -4,4 +4,5 @@
     <color name="colorPrimaryDark">#F4F5F7</color>
     <color name="colorAccent">#D6192C</color>
     <color name="awn_surface_bg">#F4F5F7</color>
+    <color name="awn_notification_color">#D6192C</color>
 </resources>
