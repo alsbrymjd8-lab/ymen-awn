@@ -80,7 +80,8 @@ import {
   MAX_WORKER_BIO_LENGTH,
 } from '../utils/constants';
 import { readCatalogCache, writeCatalogCache } from '../utils/catalogCache';
-import { toArabicNetworkErrorMessage } from '../utils/networkError';
+import { compressImageToBase64, isHeicOrHeifFile } from '../utils/image';
+import { isNetworkError, toArabicNetworkErrorMessage } from '../utils/networkError';
 
 const INACTIVE_ACCOUNT_MSG = 'هذا الحساب موقوف حالياً، يرجى التواصل مع إدارة عون.';
 const PROFILE_SELECT_COLS =
@@ -274,6 +275,76 @@ type UploadKind = 'image' | 'pdf' | 'certificate';
 const ALLOWED_IMAGE_SET = new Set<string>(ALLOWED_IMAGE_MIME_TYPES);
 const ALLOWED_PDF_SET = new Set<string>(ALLOWED_PDF_MIME_TYPES);
 const ALLOWED_CERT_SET = new Set<string>(ALLOWED_CERTIFICATE_MIME_TYPES);
+const UNSUPPORTED_IMAGE_MSG =
+  'يُرجى اختيار صورة JPG أو PNG أو WebP، أو التصوير مباشرةً من داخل التطبيق.';
+
+function assertValidPreUploadFile(
+  fileInput: File | Blob | string | null | undefined,
+  kind: UploadKind = 'image'
+): void {
+  if (!fileInput) return;
+  if (typeof fileInput === 'string') {
+    if (!fileInput.startsWith('data:')) return;
+    if (/^data:image\/(heic|heif);/i.test(fileInput)) {
+      throw new Error(UNSUPPORTED_IMAGE_MSG);
+    }
+    return;
+  }
+  if (fileInput instanceof File && isHeicOrHeifFile(fileInput)) {
+    throw new Error(UNSUPPORTED_IMAGE_MSG);
+  }
+  const mime = (fileInput.type || '').toLowerCase();
+  const ext =
+    fileInput instanceof File && fileInput.name.includes('.')
+      ? fileInput.name.split('.').pop()?.toLowerCase() ?? ''
+      : '';
+
+  if (kind === 'pdf') {
+    if ((mime && !ALLOWED_PDF_SET.has(mime)) || (ext && ext !== 'pdf')) {
+      throw new Error('صيغة الملف غير مدعومة. يرجى رفع ملف PDF فقط.');
+    }
+  } else if (kind === 'certificate') {
+    if (ext === 'heic' || ext === 'heif' || (mime && !ALLOWED_CERT_SET.has(mime))) {
+      throw new Error(
+        ext === 'heic' || ext === 'heif'
+          ? UNSUPPORTED_IMAGE_MSG
+          : 'صيغة الشهادة غير مدعومة. يُسمح بـ PDF أو JPG أو PNG أو WebP.'
+      );
+    }
+  } else if (
+    ext === 'heic' ||
+    ext === 'heif' ||
+    (mime && !ALLOWED_IMAGE_SET.has(mime))
+  ) {
+    throw new Error(UNSUPPORTED_IMAGE_MSG);
+  }
+
+  if (fileInput.size > MAX_UPLOAD_FILE_BYTES) {
+    throw new Error('حجم الملف يتجاوز الحد المسموح (5 ميجابايت).');
+  }
+}
+
+async function prepareImageInput(
+  fileInput: File | Blob | string | null | undefined,
+  maxDimension = 1024
+): Promise<File | Blob | string | null | undefined> {
+  if (!fileInput) return fileInput;
+  if (fileInput instanceof File) {
+    if (isHeicOrHeifFile(fileInput)) {
+      throw new Error(UNSUPPORTED_IMAGE_MSG);
+    }
+    return compressImageToBase64(fileInput, maxDimension, 0.78);
+  }
+  assertValidPreUploadFile(fileInput, 'image');
+  return fileInput;
+}
+
+async function resolveUserScopedFolder(baseFolder: string): Promise<string> {
+  const client = requireSupabase();
+  const { data } = await client.auth.getUser();
+  const uid = data.user?.id;
+  return uid ? `${baseFolder}/${uid}` : baseFolder;
+}
 
 async function uploadToPrivateBucket(
   bucket: StorageBucketName,
@@ -285,6 +356,8 @@ async function uploadToPrivateBucket(
   if (typeof fileInput === 'string' && !fileInput.startsWith('data:')) {
     return fileInput;
   }
+
+  assertValidPreUploadFile(fileInput, kind);
 
   const client = requireSupabase();
   let blob: Blob;
@@ -317,11 +390,18 @@ async function uploadToPrivateBucket(
       throw new Error('صيغة الملف غير مدعومة. يرجى رفع ملف PDF فقط.');
     }
   } else if (kind === 'certificate') {
+    if (ext === 'heic' || ext === 'heif' || mimeType === 'image/heic' || mimeType === 'image/heif') {
+      throw new Error(UNSUPPORTED_IMAGE_MSG);
+    }
     if (!ALLOWED_CERT_SET.has(mimeType)) {
       throw new Error('صيغة الشهادة غير مدعومة. يُسمح بـ PDF أو JPG أو PNG أو WebP.');
     }
-  } else if (!ALLOWED_IMAGE_SET.has(mimeType)) {
-    throw new Error('صيغة الملف غير مدعومة. يرجى رفع صورة (JPG أو PNG أو WebP).');
+  } else if (
+    ext === 'heic' ||
+    ext === 'heif' ||
+    !ALLOWED_IMAGE_SET.has(mimeType)
+  ) {
+    throw new Error(UNSUPPORTED_IMAGE_MSG);
   }
 
   if (blob.size > MAX_UPLOAD_FILE_BYTES) {
@@ -876,6 +956,9 @@ export const supabaseAdapter: DataAdapter = {
   ): Promise<{ id: string; status: WorkerStatusV2; autoSignedIn?: boolean }> {
     const client = requireSupabase();
     const normalizedPhone = canonicalYemeniPhone(input.phone);
+    if (!isValidCanonicalYemeniPhone(normalizedPhone)) {
+      throw new Error('رقم الهاتف اليمني غير صالح.');
+    }
 
     const isAgentRegistration = Boolean(input.registered_by_agent_id);
     let agentFolderPrefix: string | null = null;
@@ -888,62 +971,169 @@ export const supabaseAdapter: DataAdapter = {
       agentFolderPrefix = `agent-uploads/${agentUid}`;
     }
 
-    // 1) التحقق المسبق من توفر رقم الهاتف قبل رفع الصور أو إنشاء حساب auth.users لتجنّب الحسابات اليتيمة
+    // 1) التحقق المسبق من توفر رقم الهاتف + ضغط الصور وفحص الملفات محلياً قبل أي Auth signUp
     if (!isAgentRegistration) {
-      try {
-        const { data: available, error: checkErr } = await client.rpc(
-          'check_worker_phone_available',
-          { p_phone: normalizedPhone }
+      const { data: available, error: checkErr } = await client.rpc(
+        'check_worker_phone_available',
+        { p_phone: normalizedPhone }
+      );
+      if (checkErr) {
+        throw new Error(
+          toArabicNetworkErrorMessage(checkErr, 'تعذّر التحقق من رقم الهاتف حالياً.')
         );
-        if (!checkErr && available === false) {
-          throw new Error('رقم الهاتف مسجّل مسبقاً لدى عون. يمكنك تسجيل الدخول بحسابك أو التواصل مع الدعم.');
+      }
+      if (available === false) {
+        throw new Error(
+          'رقم الهاتف مسجّل مسبقاً لدى عون. يمكنك تسجيل الدخول بحسابك أو التواصل مع الدعم.'
+        );
+      }
+    }
+
+    const preparedFront = await prepareImageInput(input.id_front_file, 1024);
+    const preparedBack = await prepareImageInput(input.id_back_file, 1024);
+    const preparedAvatar = isAgentRegistration
+      ? null
+      : await prepareImageInput(input.avatar_file, 600);
+    const preparedWorkPhotos: Array<File | Blob | string> = [];
+    for (const item of (input.work_photo_files ?? []).slice(0, 6)) {
+      const prepared = await prepareImageInput(item, 1024);
+      if (prepared) preparedWorkPhotos.push(prepared);
+    }
+    const preparedPortfolioPdfs = (input.portfolio_pdf_files ?? []).slice(0, 6);
+    for (const item of preparedPortfolioPdfs) {
+      assertValidPreUploadFile(item, 'pdf');
+    }
+    assertValidPreUploadFile(input.cv_file, 'pdf');
+    const preparedCerts = (input.certificate_files ?? []).slice(0, 10);
+    for (const item of preparedCerts) {
+      assertValidPreUploadFile(item, 'certificate');
+    }
+
+    // 2) إنشاء حساب الدخول الاختياري قبل رفع الملفات (للتسجيل الذاتي فقط) مع التعافي التلقائي من الحسابات اليتيمة
+    let authUserId: string | null = null;
+    let autoSignedIn = false;
+    const cleanPassword = input.password?.trim() ?? '';
+    if (cleanPassword.length >= 6 && !isAgentRegistration) {
+      const email = resolveAuthEmail(normalizedPhone, 'worker');
+      const { data: signUpData, error: signUpErr } = await client.auth.signUp({
+        email,
+        password: cleanPassword,
+        options: {
+          data: {
+            full_name: input.full_name.trim(),
+            role: 'worker',
+          },
+        },
+      });
+
+      const alreadyRegistered =
+        (signUpErr &&
+          /already registered|already exists|user_already_exists/i.test(
+            signUpErr.message
+          )) ||
+        (!signUpErr &&
+          signUpData.user &&
+          Array.isArray(signUpData.user.identities) &&
+          signUpData.user.identities.length === 0);
+
+      if (alreadyRegistered) {
+        const { data: signInData, error: signInErr } =
+          await client.auth.signInWithPassword({
+            email,
+            password: cleanPassword,
+          });
+        if (signInErr || !signInData.user) {
+          throw new Error(
+            'رقم الهاتف مسجّل مسبقاً لدى عون. يمكنك تسجيل الدخول بحسابك أو التواصل مع الدعم.'
+          );
         }
-      } catch (err) {
-        if (err instanceof Error && err.message.includes('مسجّل مسبقاً')) {
-          throw err;
+
+        const { data: existingWorker } = await client
+          .from('workers')
+          .select('id')
+          .eq('auth_user_id', signInData.user.id)
+          .maybeSingle();
+
+        if (existingWorker) {
+          await client.auth.signOut().catch(() => {});
+          throw new Error(
+            'رقم الهاتف مسجّل مسبقاً لدى عون. يمكنك تسجيل الدخول بحسابك أو التواصل مع الدعم.'
+          );
+        }
+
+        // حساب Auth يتيم من محاولة تسجيل سابقة منقطعة — نستكمل التسجيل تلقائياً
+        authUserId = signInData.user.id;
+        autoSignedIn = Boolean(signInData.session);
+      } else if (signUpErr) {
+        throw new Error(
+          toArabicNetworkErrorMessage(
+            signUpErr,
+            `تعذّر إنشاء حساب الدخول: ${signUpErr.message}`
+          )
+        );
+      } else {
+        authUserId = signUpData.user?.id ?? null;
+        autoSignedIn = Boolean(signUpData.session);
+        if (!autoSignedIn && authUserId) {
+          try {
+            const { data: signInData } = await client.auth.signInWithPassword({
+              email,
+              password: cleanPassword,
+            });
+            autoSignedIn = Boolean(signInData.session);
+          } catch {
+            autoSignedIn = false;
+          }
         }
       }
     }
 
-    // 2) رفع جميع الصور والوثائق والملفات قبل إنشاء حساب auth.users
-    const frontFolder = agentFolderPrefix ? `${agentFolderPrefix}/id-front` : 'id-front';
-    const backFolder = agentFolderPrefix ? `${agentFolderPrefix}/id-back` : 'id-back';
-    const workFolder = agentFolderPrefix ? `${agentFolderPrefix}/work-photos` : 'work-photos';
-    const portfolioPdfFolder = agentFolderPrefix
-      ? `${agentFolderPrefix}/portfolio-pdfs`
-      : 'portfolio-pdfs';
-    const cvFolder = agentFolderPrefix ? `${agentFolderPrefix}/cv` : 'cv';
-    const certFolder = agentFolderPrefix
-      ? `${agentFolderPrefix}/certificates`
-      : 'certificates';
+    // 3) رفع جميع الصور والوثائق والملفات تحت مجلد <auth.uid()>/ عند وجود جلسة مصادَقة
+    const userScopedId = !isAgentRegistration && autoSignedIn ? authUserId : null;
+    const scopeFolder = (base: string) =>
+      agentFolderPrefix
+        ? `${agentFolderPrefix}/${base}`
+        : userScopedId
+          ? `${base}/${userScopedId}`
+          : base;
 
     const idFrontPath = await uploadToPrivateBucket(
       'worker-docs',
-      frontFolder,
-      input.id_front_file,
+      scopeFolder('id-front'),
+      preparedFront,
       'image'
     );
     const idBackPath = await uploadToPrivateBucket(
       'worker-docs',
-      backFolder,
-      input.id_back_file,
+      scopeFolder('id-back'),
+      preparedBack,
       'image'
     );
     const avatarPath = isAgentRegistration
       ? null
-      : await uploadToPrivateBucket('worker-docs', 'avatars', input.avatar_file, 'image');
+      : await uploadToPrivateBucket(
+          'worker-docs',
+          scopeFolder('avatars'),
+          preparedAvatar,
+          'image'
+        );
 
     const workPhotoPaths: string[] = [];
-    for (const item of (input.work_photo_files ?? []).slice(0, 6)) {
-      const path = await uploadToPrivateBucket('worker-docs', workFolder, item, 'image');
+    for (const item of preparedWorkPhotos) {
+      const path = await uploadToPrivateBucket(
+        'worker-docs',
+        scopeFolder('work-photos'),
+        item,
+        'image'
+      );
       if (path) workPhotoPaths.push(path);
     }
 
     const portfolioPdfPaths: string[] = [];
-    for (const item of (input.portfolio_pdf_files ?? []).slice(0, 6)) {
+    for (const item of preparedPortfolioPdfs) {
       const path = await uploadToPrivateBucket(
         'worker-docs',
-        portfolioPdfFolder,
+        scopeFolder('portfolio-pdfs'),
         item,
         'pdf'
       );
@@ -952,53 +1142,20 @@ export const supabaseAdapter: DataAdapter = {
 
     const cvPath = await uploadToPrivateBucket(
       'worker-docs',
-      cvFolder,
+      scopeFolder('cv'),
       input.cv_file,
       'pdf'
     );
 
     const certificatePaths: string[] = [];
-    for (const item of (input.certificate_files ?? []).slice(0, 10)) {
+    for (const item of preparedCerts) {
       const path = await uploadToPrivateBucket(
         'worker-docs',
-        certFolder,
+        scopeFolder('certificates'),
         item,
         'certificate'
       );
       if (path) certificatePaths.push(path);
-    }
-
-    // 3) إنشاء حساب الدخول الاختياري (للتسجيل الذاتي فقط — المندوب لا يُنشئ كلمة سر أبداً)
-    let authUserId: string | null = null;
-    let autoSignedIn = false;
-    if (input.password && input.password.trim().length >= 6 && !isAgentRegistration) {
-      const email = resolveAuthEmail(normalizedPhone, 'worker');
-      const { data: signUpData, error: signUpErr } = await client.auth.signUp({
-        email,
-        password: input.password.trim(),
-        options: {
-          data: {
-            full_name: input.full_name.trim(),
-            role: 'worker',
-          },
-        },
-      });
-      if (signUpErr) {
-        throw new Error(`تعذّر إنشاء حساب الدخول: ${signUpErr.message}`);
-      }
-      authUserId = signUpData.user?.id ?? null;
-      autoSignedIn = Boolean(signUpData.session);
-      if (!autoSignedIn && authUserId) {
-        try {
-          const { data: signInData } = await client.auth.signInWithPassword({
-            email,
-            password: input.password.trim(),
-          });
-          autoSignedIn = Boolean(signInData.session);
-        } catch {
-          autoSignedIn = false;
-        }
-      }
     }
 
     const clientWorkerId = randomPathSegment();
@@ -1057,22 +1214,42 @@ export const supabaseAdapter: DataAdapter = {
       return { id: clientWorkerId, status: 'pending_review', autoSignedIn: false };
     }
 
-    const { data, error } = await client
-      .from('workers')
-      .insert(insertPayload)
-      .select('id, status')
-      .single();
+    let lastInsertErr: { code?: string; message: string } | null = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const { data, error } = await client
+        .from('workers')
+        .insert(insertPayload)
+        .select('id, status')
+        .single();
 
-    if (error) {
-      if (authUserId) {
-        await client.auth.signOut().catch(() => {});
+      if (!error && data) {
+        return { ...(data as { id: string; status: WorkerStatusV2 }), autoSignedIn };
       }
-      if (error.code === '23505') {
-        throw new Error('رقم الهاتف مسجّل مسبقاً لدى عون. يمكنك تسجيل الدخول بحسابك أو التواصل مع الدعم.');
+
+      lastInsertErr = error ?? { message: 'تعذّر حفظ بيانات التسجيل.' };
+      if (lastInsertErr.code === '23505') {
+        break;
       }
-      throw new Error(error.message);
+      if (!isNetworkError(lastInsertErr) || attempt === 2) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
     }
-    return { ...(data as { id: string; status: WorkerStatusV2 }), autoSignedIn };
+
+    if (authUserId) {
+      await client.auth.signOut().catch(() => {});
+    }
+    if (lastInsertErr?.code === '23505') {
+      throw new Error(
+        'رقم الهاتف مسجّل مسبقاً لدى عون. يمكنك تسجيل الدخول بحسابك أو التواصل مع الدعم.'
+      );
+    }
+    if (authUserId) {
+      throw new Error(
+        'تم إنشاء حساب الدخول بنجاح، لكن تعذّر إكمال حفظ بياناتك بسبب انقطاع مؤقت. أعد المحاولة بنفس رقم الهاتف وكلمة المرور وسيتم استكمال التسجيل تلقائياً.'
+      );
+    }
+    throw new Error(lastInsertErr?.message ?? 'تعذّر إكمال التسجيل حالياً.');
   },
 
   async getAgentRegisteredWorkers(): Promise<AgentRegisteredWorkersPayload> {
@@ -1173,39 +1350,47 @@ export const supabaseAdapter: DataAdapter = {
     const { data: userData } = await client.auth.getUser();
     if (!userData.user) return false;
 
-    const allowedPatch: WorkerSelfUpdateInput = {};
+    const rpcPayload: Record<string, unknown> = {};
     if (patch.is_available_today !== undefined) {
-      allowedPatch.is_available_today = patch.is_available_today;
+      rpcPayload.is_available_today = patch.is_available_today;
     }
-    if (patch.trade_ids !== undefined) allowedPatch.trade_ids = patch.trade_ids;
+    if (patch.trade_ids !== undefined) rpcPayload.trade_ids = patch.trade_ids;
     if (patch.trades_custom !== undefined) {
-      allowedPatch.trades_custom = patch.trades_custom;
+      rpcPayload.trades_custom = patch.trades_custom;
     }
     if (patch.avatar_path !== undefined) {
-      allowedPatch.avatar_path = patch.avatar_path;
+      rpcPayload.avatar_path = patch.avatar_path;
     }
     if (patch.bio !== undefined) {
-      allowedPatch.bio = patch.bio ? patch.bio.trim().slice(0, MAX_WORKER_BIO_LENGTH) : null;
+      rpcPayload.bio = patch.bio ? patch.bio.trim().slice(0, MAX_WORKER_BIO_LENGTH) : null;
     }
     if (patch.work_photo_paths !== undefined) {
-      allowedPatch.work_photo_paths = patch.work_photo_paths.slice(0, 6);
+      rpcPayload.work_photo_paths = patch.work_photo_paths.slice(0, 6);
     }
     if (patch.portfolio_pdf_paths !== undefined) {
-      allowedPatch.portfolio_pdf_paths = patch.portfolio_pdf_paths.slice(0, 6);
+      rpcPayload.portfolio_pdf_paths = patch.portfolio_pdf_paths.slice(0, 6);
     }
     if (patch.cv_path !== undefined) {
-      allowedPatch.cv_path = patch.cv_path;
+      rpcPayload.cv_path = patch.cv_path;
     }
     if (patch.certificate_paths !== undefined) {
-      allowedPatch.certificate_paths = patch.certificate_paths.slice(0, 10);
+      rpcPayload.certificate_paths = patch.certificate_paths.slice(0, 10);
     }
-    if (patch.fcm_tokens !== undefined) allowedPatch.fcm_tokens = patch.fcm_tokens;
 
-    const { error } = await client
-      .from('workers')
-      .update(allowedPatch)
-      .eq('auth_user_id', userData.user.id);
-    if (error) throw new Error(error.message);
+    if (Object.keys(rpcPayload).length > 0) {
+      const { error } = await client.rpc('worker_update_own_profile', {
+        p_payload: rpcPayload,
+      });
+      if (error) throw new Error(error.message);
+    }
+
+    if (patch.fcm_tokens !== undefined) {
+      const { error } = await client
+        .from('workers')
+        .update({ fcm_tokens: patch.fcm_tokens })
+        .eq('auth_user_id', userData.user.id);
+      if (error) throw new Error(error.message);
+    }
     return true;
   },
 
@@ -1258,33 +1443,38 @@ export const supabaseAdapter: DataAdapter = {
   },
 
   async uploadWorkerAvatar(file: File | Blob | string): Promise<string> {
-    const path = await uploadToPrivateBucket('worker-docs', 'avatars', file, 'image');
+    const folder = await resolveUserScopedFolder('avatars');
+    const path = await uploadToPrivateBucket('worker-docs', folder, file, 'image');
     if (!path) throw new Error('تعذّر رفع الصورة الشخصية.');
     return path;
   },
 
   async uploadWorkerWorkPhoto(file: File | Blob | string): Promise<string> {
-    const path = await uploadToPrivateBucket('worker-docs', 'work-photos', file, 'image');
+    const folder = await resolveUserScopedFolder('work-photos');
+    const path = await uploadToPrivateBucket('worker-docs', folder, file, 'image');
     if (!path) throw new Error('تعذّر رفع صورة العمل.');
     return path;
   },
 
   async uploadWorkerPortfolioPdf(file: File | Blob | string): Promise<string> {
-    const path = await uploadToPrivateBucket('worker-docs', 'portfolio-pdfs', file, 'pdf');
+    const folder = await resolveUserScopedFolder('portfolio-pdfs');
+    const path = await uploadToPrivateBucket('worker-docs', folder, file, 'pdf');
     if (!path) throw new Error('تعذّر رفع ملف PDF.');
     return path;
   },
 
   async uploadWorkerCv(file: File | Blob | string): Promise<string> {
-    const path = await uploadToPrivateBucket('worker-docs', 'cv', file, 'pdf');
+    const folder = await resolveUserScopedFolder('cv');
+    const path = await uploadToPrivateBucket('worker-docs', folder, file, 'pdf');
     if (!path) throw new Error('تعذّر رفع ملف السيرة الذاتية.');
     return path;
   },
 
   async uploadWorkerCertificate(file: File | Blob | string): Promise<string> {
+    const folder = await resolveUserScopedFolder('certificates');
     const path = await uploadToPrivateBucket(
       'worker-docs',
-      'certificates',
+      folder,
       file,
       'certificate'
     );

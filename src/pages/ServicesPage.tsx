@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PlusCircle } from 'lucide-react';
+import { PlusCircle, WifiOff } from 'lucide-react';
 import { TradeAccordionPicker } from '../components/TradeAccordionPicker';
 import { dataAdapter } from '../services/dataService';
 import type { Trade, TradeCategory } from '../types';
@@ -19,6 +19,7 @@ export function ServicesPage() {
     return !(c && c.length > 0 && t && t.length > 0);
   });
   const [loadError, setLoadError] = useState(false);
+  const [usingCachedNotice, setUsingCachedNotice] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
@@ -29,12 +30,23 @@ export function ServicesPage() {
         setCategories(cats);
         setTrades(list);
         setLoadError(false);
+        setUsingCachedNotice(false);
       })
       .catch(() => {
         if (!active) return;
-        setCategories([]);
-        setTrades([]);
-        setLoadError(true);
+        const cachedCats = readCatalogCache<TradeCategory[]>('trade_categories');
+        const cachedTrades = readCatalogCache<Trade[]>('trades');
+        if (cachedCats && cachedCats.length > 0 && cachedTrades && cachedTrades.length > 0) {
+          setCategories(cachedCats);
+          setTrades(cachedTrades);
+          setLoadError(false);
+          setUsingCachedNotice(true);
+        } else {
+          setCategories([]);
+          setTrades([]);
+          setLoadError(true);
+          setUsingCachedNotice(false);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -54,6 +66,27 @@ export function ServicesPage() {
           ابحث مباشرة بالاسم أو المرادف، أو افتح الفئة المناسبة لبدء الطلب فوراً
         </p>
       </div>
+
+      {usingCachedNotice && !loadError && (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs font-bold text-amber-800 dark:text-amber-200"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <WifiOff className="h-4 w-4 shrink-0" />
+            <span>تم عرض آخر قائمة مهن محفوظة محلياً بسبب تعذّر الاتصال بالشبكة.</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setRetryKey((k) => k + 1);
+            }}
+            className="rounded-xl border border-amber-500/40 bg-[var(--surface-card)] px-2.5 py-1 text-[11px] font-black text-amber-800 transition hover:bg-amber-500/15 dark:text-amber-200"
+          >
+            تحديث
+          </button>
+        </div>
+      )}
 
       {loadError ? (
         <div className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-6 py-12 text-center shadow-[var(--shadow-card)]">

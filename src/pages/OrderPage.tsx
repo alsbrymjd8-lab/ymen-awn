@@ -1479,7 +1479,7 @@ export function OrderPage() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                   onChange={handlePhotoChange}
                   className="hidden"
                 />

@@ -44,8 +44,6 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
   'image/jpeg',
   'image/png',
   'image/webp',
-  'image/heic',
-  'image/heif',
 ] as const;
 export const ALLOWED_PDF_MIME_TYPES = ['application/pdf'] as const;
 export const ALLOWED_CERTIFICATE_MIME_TYPES = [

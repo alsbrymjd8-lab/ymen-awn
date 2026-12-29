@@ -42,7 +42,7 @@ import {
 } from '../utils/chatFilter';
 import { MAX_UPLOAD_FILE_BYTES, MAX_WORKER_BIO_LENGTH } from '../utils/constants';
 import { readCatalogCache } from '../utils/catalogCache';
-import { compressImageToBase64 } from '../utils/image';
+import { compressImageToBase64, isHeicOrHeifFile } from '../utils/image';
 import { toArabicNetworkErrorMessage } from '../utils/networkError';
 
 interface WorkerRegDraft {
@@ -465,6 +465,10 @@ export function WorkerRegistrationForm({
       }
       setPortfolioPdfs((prev) => [...prev, file].slice(0, MAX_PORTFOLIO_PDFS));
     } else {
+      if (isHeicOrHeifFile(file)) {
+        setErrorMsg('يُرجى اختيار صورة JPG أو PNG أو WebP، أو التصوير مباشرةً من داخل التطبيق.');
+        return;
+      }
       setCertificateFiles((prev) => [...prev, file].slice(0, MAX_CERTIFICATES));
     }
   };
@@ -1391,14 +1395,14 @@ export function WorkerRegistrationForm({
         <input
           ref={frontRef}
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
           onChange={(e) => void handleCompressAndSet(e.target.files?.[0], 'front')}
           className="hidden"
         />
         <input
           ref={backRef}
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
           onChange={(e) => void handleCompressAndSet(e.target.files?.[0], 'back')}
           className="hidden"
         />
@@ -1482,7 +1486,7 @@ export function WorkerRegistrationForm({
               <input
                 ref={workRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                 onChange={(e) => void handleCompressAndSet(e.target.files?.[0], 'work')}
                 className="hidden"
               />
@@ -1567,7 +1571,7 @@ export function WorkerRegistrationForm({
           <input
             ref={avatarRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
             onChange={(e) => void handleCompressAndSet(e.target.files?.[0], 'avatar')}
             className="hidden"
           />

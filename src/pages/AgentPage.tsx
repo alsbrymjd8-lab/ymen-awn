@@ -47,7 +47,7 @@ import type {
 import { normalizeArabic } from '../utils/arabicSearch';
 import { checkCvStatementForContactInfo } from '../utils/chatFilter';
 import { MAX_UPLOAD_FILE_BYTES } from '../utils/constants';
-import { compressImageToBase64 } from '../utils/image';
+import { compressImageToBase64, isHeicOrHeifFile } from '../utils/image';
 
 const ADMIN_WA_NUMBER = '967774347612';
 const VALID_TABS = new Set<AgentTabKey>(['stats', 'register', 'list', 'account']);
@@ -380,6 +380,10 @@ export function AgentPage() {
   const handleResubmitCertFile = (file: File | undefined) => {
     if (!file) return;
     setResubmitError('');
+    if (isHeicOrHeifFile(file)) {
+      setResubmitError('يُرجى اختيار صورة JPG أو PNG أو WebP، أو التصوير مباشرةً من داخل التطبيق.');
+      return;
+    }
     if (file.size > MAX_UPLOAD_FILE_BYTES) {
       setResubmitError('حجم الشهادة يجب ألا يتجاوز 5 ميجابايت.');
       return;
@@ -1230,14 +1234,14 @@ export function AgentPage() {
             <input
               ref={frontInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
               onChange={(e) => void handleResubmitFile(e.target.files?.[0], 'front')}
               className="hidden"
             />
             <input
               ref={backInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
               onChange={(e) => void handleResubmitFile(e.target.files?.[0], 'back')}
               className="hidden"
             />
@@ -1432,7 +1436,7 @@ export function AgentPage() {
                   <input
                     ref={certInputRef}
                     type="file"
-                    accept="image/*,application/pdf"
+                    accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp"
                     onChange={(e) => handleResubmitCertFile(e.target.files?.[0])}
                     className="hidden"
                   />

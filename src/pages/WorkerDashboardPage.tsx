@@ -68,7 +68,7 @@ import {
   MAX_UPLOAD_FILE_BYTES,
   MAX_WORKER_BIO_LENGTH,
 } from '../utils/constants';
-import { compressImageToBase64 } from '../utils/image';
+import { compressImageToBase64, isHeicOrHeifFile } from '../utils/image';
 import { clearWorkerOrderChatCache } from '../utils/orderChatCache';
 import { buildWhatsAppUrl } from '../utils/phone';
 import { getWorkerBadge } from '../utils/workerBadges';
@@ -1621,6 +1621,13 @@ export function WorkerDashboardPage() {
 
   const handleUploadEmployeeCert = async (file: File | undefined) => {
     if (!file) return;
+    if (isHeicOrHeifFile(file)) {
+      setFeedbackMsg({
+        type: 'err',
+        text: 'يُرجى اختيار صورة JPG أو PNG أو WebP، أو التصوير مباشرةً من داخل التطبيق.',
+      });
+      return;
+    }
     if (file.size > MAX_UPLOAD_FILE_BYTES) {
       setFeedbackMsg({ type: 'err', text: 'حجم الملف يجب ألا يتجاوز 5 ميجابايت.' });
       return;
@@ -2842,7 +2849,7 @@ export function WorkerDashboardPage() {
                 <input
                   ref={empCertInputRef}
                   type="file"
-                  accept="image/*,application/pdf"
+                  accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp"
                   onChange={(e) => void handleUploadEmployeeCert(e.target.files?.[0])}
                   className="hidden"
                 />
@@ -3076,7 +3083,7 @@ export function WorkerDashboardPage() {
             <input
               ref={avatarInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
               onChange={(e) => void handleSelectAvatar(e)}
               className="hidden"
             />
@@ -3186,7 +3193,7 @@ export function WorkerDashboardPage() {
             <input
               ref={workInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
               onChange={(e) => void handleSelectWorkPhoto(e)}
               className="hidden"
             />

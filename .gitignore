@@ -34,3 +34,4 @@ dist-ssr
 android/app/google-services.json
 service-account*.json
 firebase-adminsdk*.json
+supabase/.temp/

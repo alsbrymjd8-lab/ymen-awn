@@ -259,7 +259,11 @@ Deno.serve(async (req: Request) => {
       if (body.role === 'worker' && body.worker_id) {
         const { error: linkError } = await adminClient
           .from('workers')
-          .update({ auth_user_id: newUserId })
+          .update({
+            auth_user_id: newUserId,
+            profile_mode: 'with_dashboard',
+            is_read_only_mode: false,
+          })
           .eq('id', body.worker_id);
 
         if (linkError) {

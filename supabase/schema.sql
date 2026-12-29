@@ -1233,6 +1233,44 @@ begin
       if auth.uid() is not null then
         new.auth_user_id := auth.uid();
         new.profile_mode := 'with_dashboard';
+
+        v_prefix := auth.uid()::text || '/';
+        if new.id_front_path is not null and btrim(new.id_front_path) <> '' then
+          if position('..' in new.id_front_path) > 0 or position('//' in new.id_front_path) > 0 or left(new.id_front_path, length('id-front/' || v_prefix)) <> 'id-front/' || v_prefix then
+            raise exception 'مسار صورة الوثيقة غير مصرح به.';
+          end if;
+        end if;
+        if new.id_back_path is not null and btrim(new.id_back_path) <> '' then
+          if position('..' in new.id_back_path) > 0 or position('//' in new.id_back_path) > 0 or left(new.id_back_path, length('id-back/' || v_prefix)) <> 'id-back/' || v_prefix then
+            raise exception 'مسار صورة الوثيقة الخلفية غير مصرح به.';
+          end if;
+        end if;
+        if new.avatar_path is not null and btrim(new.avatar_path) <> '' then
+          if position('..' in new.avatar_path) > 0 or position('//' in new.avatar_path) > 0 or left(new.avatar_path, length('avatars/' || v_prefix)) <> 'avatars/' || v_prefix then
+            raise exception 'مسار الصورة الشخصية غير مصرح به.';
+          end if;
+        end if;
+        if new.cv_path is not null and btrim(new.cv_path) <> '' then
+          if position('..' in new.cv_path) > 0 or position('//' in new.cv_path) > 0 or left(new.cv_path, length('cv/' || v_prefix)) <> 'cv/' || v_prefix then
+            raise exception 'مسار ملف السيرة الذاتية غير مصرح به.';
+          end if;
+        end if;
+        foreach v_path in array coalesce(new.work_photo_paths, '{}'::text[]) loop
+          if btrim(v_path) <> '' and (position('..' in v_path) > 0 or position('//' in v_path) > 0 or left(v_path, length('work-photos/' || v_prefix)) <> 'work-photos/' || v_prefix) then
+            raise exception 'أحد مسارات صور الأعمال غير مصرح به.';
+          end if;
+        end loop;
+        foreach v_path in array coalesce(new.portfolio_pdf_paths, '{}'::text[]) loop
+          if btrim(v_path) <> '' and (position('..' in v_path) > 0 or position('//' in v_path) > 0 or left(v_path, length('portfolio-pdfs/' || v_prefix)) <> 'portfolio-pdfs/' || v_prefix) then
+            raise exception 'أحد مسارات ملفات الأعمال غير مصرح به.';
+          end if;
+        end loop;
+        foreach v_path in array coalesce(new.certificate_paths, '{}'::text[]) loop
+          if btrim(v_path) <> '' and (position('..' in v_path) > 0 or position('//' in v_path) > 0 or left(v_path, length('certificates/' || v_prefix)) <> 'certificates/' || v_prefix) then
+            raise exception 'أحد مسارات الشهادات غير مصرح به.';
+          end if;
+        end loop;
+
         insert into public.profiles (id, full_name, phone, gender, role, is_active)
         values (auth.uid(), new.full_name, new.phone, new.gender, 'worker', true)
         on conflict (id) do nothing;
@@ -1263,6 +1301,7 @@ as $$
 declare
   v_allow_agent_resubmit boolean := false;
   v_allow_worker_rpc boolean := false;
+  v_allow_worker_doc_update boolean := false;
   v_allow_system boolean := false;
 begin
   if not public.is_admin() then
@@ -1270,6 +1309,8 @@ begin
     if v_allow_system then
       return new;
     end if;
+
+    v_allow_worker_doc_update := current_setting('awn.allow_worker_doc_update', true) = 'true';
 
     -- استثناء RPC إعادة رفع الوثائق من المندوب النشط صاحب السجل فقط
     v_allow_agent_resubmit :=
@@ -1317,7 +1358,7 @@ begin
       return new;
     end if;
 
-    -- استثناء RPCs العامل الآمنة (طلب إعادة التفعيل، تحديث جدول التوفر، تحديث جاهزية الموظف)
+    -- استثناء RPCs العامل الآمنة (طلب إعادة التفعيل، تحديث جدول التوفر، تحديث جاهزية الموظف، تحديث الملف/السيرة)
     v_allow_worker_rpc := current_setting('awn.allow_worker_rpc', true) = '1'
       and old.auth_user_id = auth.uid();
 
@@ -1336,8 +1377,23 @@ begin
         or new.review_note is distinct from old.review_note
         or new.employee_code is distinct from old.employee_code
         or new.worker_category is distinct from old.worker_category
+        or new.id_doc_type is distinct from old.id_doc_type
+        or new.id_front_path is distinct from old.id_front_path
+        or new.id_back_path is distinct from old.id_back_path
+        or new.registered_by_agent_id is distinct from old.registered_by_agent_id
+        or new.registered_by_agent_name is distinct from old.registered_by_agent_name
       then
         raise exception 'غير مسموح بتعديل الحقول المحمية.';
+      end if;
+
+      if not v_allow_worker_doc_update and (
+        new.work_photo_paths is distinct from old.work_photo_paths
+        or new.avatar_path is distinct from old.avatar_path
+        or new.portfolio_pdf_paths is distinct from old.portfolio_pdf_paths
+        or new.cv_path is distinct from old.cv_path
+        or new.certificate_paths is distinct from old.certificate_paths
+      ) then
+        raise exception 'غير مسموح بتعديل مسارات الملفات إلا عبر الدوال المعتمدة.';
       end if;
       return new;
     end if;
@@ -1347,7 +1403,7 @@ begin
       raise exception 'الحساب في وضع القراءة فقط أو موقوف حالياً ولا يمكن تعديله.';
     end if;
 
-    -- منع العامل من تعديل أي حقول حساسة أو إدارية مباشرة
+    -- منع العامل من تعديل أي حقول حساسة أو إدارية أو مسارات ملفات مباشرة
     if new.auth_user_id is distinct from old.auth_user_id
       or new.full_name is distinct from old.full_name
       or new.gender is distinct from old.gender
@@ -1380,6 +1436,16 @@ begin
       or new.employee_availability_status is distinct from old.employee_availability_status
     then
       raise exception 'غير مسموح للعامل بتعديل البيانات الأساسية أو الإدارية.';
+    end if;
+
+    if not v_allow_worker_doc_update and (
+      new.work_photo_paths is distinct from old.work_photo_paths
+      or new.avatar_path is distinct from old.avatar_path
+      or new.portfolio_pdf_paths is distinct from old.portfolio_pdf_paths
+      or new.cv_path is distinct from old.cv_path
+      or new.certificate_paths is distinct from old.certificate_paths
+    ) then
+      raise exception 'غير مسموح بتعديل مسارات الملفات والوثائق مباشرة.';
     end if;
 
     -- تفعيل المراجعة تلقائياً عند تغيير المهن أو صور/ملفات الأعمال أو الصورة الشخصية أو النبذة أو السيرة
@@ -1799,12 +1865,8 @@ create policy "workers_admin_all"
   using (public.is_admin())
   with check (public.is_admin());
 
--- orders (لا SELECT مباشر للعموم ولا للعمال!)
+-- orders (لا SELECT ولا INSERT مباشر للعموم ولا للعمال — إنشاء الطلبات يتم عبر create_public_order فقط، والإدارة عبر orders_admin_all)
 drop policy if exists "orders_insert_new_only" on public.orders;
-create policy "orders_insert_new_only"
-  on public.orders for insert
-  to anon, authenticated
-  with check (status = 'new');
 
 drop policy if exists "orders_admin_all" on public.orders;
 create policy "orders_admin_all"
@@ -2847,9 +2909,10 @@ begin
 
   if p_cv_path is not null then
     v_cv_path_clean := nullif(btrim(p_cv_path), '');
-    if v_cv_path_clean is not null and (
+    if v_cv_path_clean is not null and v_cv_path_clean is distinct from v_worker.cv_path and (
       position('..' in v_cv_path_clean) > 0
       or position('//' in v_cv_path_clean) > 0
+      or left(v_cv_path_clean, 1) = '/'
       or left(v_cv_path_clean, length('cv/' || v_uid::text || '/')) <> 'cv/' || v_uid::text || '/'
     ) then
       raise exception 'مسار ملف السيرة الذاتية غير مصرح به.';
@@ -2865,10 +2928,12 @@ begin
     where btrim(x) <> '';
 
     foreach v_path in array v_cert_paths loop
-      if position('..' in v_path) > 0
+      if not (v_path = any(coalesce(v_worker.certificate_paths, '{}'::text[]))) and (
+        position('..' in v_path) > 0
         or position('//' in v_path) > 0
+        or left(v_path, 1) = '/'
         or left(v_path, length('certificates/' || v_uid::text || '/')) <> 'certificates/' || v_uid::text || '/'
-      then
+      ) then
         raise exception 'أحد مسارات الشهادات غير مصرح به.';
       end if;
     end loop;
@@ -2877,6 +2942,7 @@ begin
   end if;
 
   perform set_config('awn.allow_worker_rpc', '1', true);
+  perform set_config('awn.allow_worker_doc_update', 'true', true);
   update public.workers
   set
     job_title = coalesce(nullif(btrim(p_job_title), ''), job_title),
@@ -2900,6 +2966,204 @@ $$;
 
 revoke all on function public.worker_update_employee_profile(text, text, text, text, numeric, text, text[], text, jsonb, text, text[]) from public, anon;
 grant execute on function public.worker_update_employee_profile(text, text, text, text, numeric, text, text[], text, jsonb, text, text[]) to authenticated;
+
+-- 6.5.8) تحديث الملف المهني الذاتي للعامل بأمان (مع التحقق من ملكية المسارات الجديدة أو الإبقاء على المسارات القديمة كما هي)
+create or replace function public.worker_update_own_profile(p_payload jsonb)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_worker public.workers;
+  v_next_available boolean;
+  v_next_trade_ids uuid[];
+  v_next_trades_custom text[];
+  v_next_bio text;
+  v_next_avatar text;
+  v_next_work_paths text[];
+  v_next_portfolio_pdfs text[];
+  v_next_cv_path text;
+  v_next_cert_paths text[];
+  v_path text;
+  v_profile_changed boolean := false;
+begin
+  if v_uid is null then
+    raise exception 'يرجى تسجيل الدخول أولاً.';
+  end if;
+
+  select * into v_worker
+  from public.workers w
+  where w.auth_user_id = v_uid
+  limit 1;
+
+  if v_worker.id is null or v_worker.is_read_only_mode = true or v_worker.status = 'suspended' then
+    raise exception 'الحساب في وضع القراءة فقط أو موقوف حالياً ولا يمكن تعديله.';
+  end if;
+
+  v_next_available := case
+    when p_payload ? 'is_available_today' then coalesce((p_payload->>'is_available_today')::boolean, v_worker.is_available_today)
+    else v_worker.is_available_today
+  end;
+
+  if p_payload ? 'trade_ids' and jsonb_typeof(p_payload->'trade_ids') = 'array' then
+    select coalesce(array_agg(elem::uuid), '{}'::uuid[])
+    into v_next_trade_ids
+    from jsonb_array_elements_text(p_payload->'trade_ids') as elem
+    where btrim(elem) <> '';
+  else
+    v_next_trade_ids := v_worker.trade_ids;
+  end if;
+
+  if p_payload ? 'trades_custom' and jsonb_typeof(p_payload->'trades_custom') = 'array' then
+    select coalesce(array_agg(btrim(elem)), '{}'::text[])
+    into v_next_trades_custom
+    from jsonb_array_elements_text(p_payload->'trades_custom') as elem
+    where btrim(elem) <> '';
+  else
+    v_next_trades_custom := v_worker.trades_custom;
+  end if;
+
+  v_next_bio := case
+    when p_payload ? 'bio' then left(nullif(btrim(coalesce(p_payload->>'bio', '')), ''), 300)
+    else v_worker.bio
+  end;
+
+  if p_payload ? 'avatar_path' then
+    v_next_avatar := nullif(btrim(coalesce(p_payload->>'avatar_path', '')), '');
+    if v_next_avatar is not null and v_next_avatar is distinct from v_worker.avatar_path and (
+      position('..' in v_next_avatar) > 0
+      or position('//' in v_next_avatar) > 0
+      or left(v_next_avatar, 1) = '/'
+      or left(v_next_avatar, length('avatars/' || v_uid::text || '/')) <> 'avatars/' || v_uid::text || '/'
+    ) then
+      raise exception 'مسار الصورة الشخصية غير مصرح به.';
+    end if;
+  else
+    v_next_avatar := v_worker.avatar_path;
+  end if;
+
+  if p_payload ? 'work_photo_paths' and jsonb_typeof(p_payload->'work_photo_paths') = 'array' then
+    select coalesce(array_agg(clean_path), '{}'::text[])
+    into v_next_work_paths
+    from (
+      select btrim(elem) as clean_path
+      from jsonb_array_elements_text(p_payload->'work_photo_paths') as elem
+      where btrim(elem) <> ''
+      limit 6
+    ) s;
+
+    foreach v_path in array v_next_work_paths loop
+      if not (v_path = any(coalesce(v_worker.work_photo_paths, '{}'::text[]))) and (
+        position('..' in v_path) > 0
+        or position('//' in v_path) > 0
+        or left(v_path, 1) = '/'
+        or left(v_path, length('work-photos/' || v_uid::text || '/')) <> 'work-photos/' || v_uid::text || '/'
+      ) then
+        raise exception 'أحد مسارات صور الأعمال غير مصرح به.';
+      end if;
+    end loop;
+  else
+    v_next_work_paths := v_worker.work_photo_paths;
+  end if;
+
+  if p_payload ? 'portfolio_pdf_paths' and jsonb_typeof(p_payload->'portfolio_pdf_paths') = 'array' then
+    select coalesce(array_agg(clean_path), '{}'::text[])
+    into v_next_portfolio_pdfs
+    from (
+      select btrim(elem) as clean_path
+      from jsonb_array_elements_text(p_payload->'portfolio_pdf_paths') as elem
+      where btrim(elem) <> ''
+      limit 6
+    ) s;
+
+    foreach v_path in array v_next_portfolio_pdfs loop
+      if not (v_path = any(coalesce(v_worker.portfolio_pdf_paths, '{}'::text[]))) and (
+        position('..' in v_path) > 0
+        or position('//' in v_path) > 0
+        or left(v_path, 1) = '/'
+        or left(v_path, length('portfolio-pdfs/' || v_uid::text || '/')) <> 'portfolio-pdfs/' || v_uid::text || '/'
+      ) then
+        raise exception 'أحد مسارات ملفات الأعمال غير مصرح به.';
+      end if;
+    end loop;
+  else
+    v_next_portfolio_pdfs := v_worker.portfolio_pdf_paths;
+  end if;
+
+  if p_payload ? 'cv_path' then
+    v_next_cv_path := nullif(btrim(coalesce(p_payload->>'cv_path', '')), '');
+    if v_next_cv_path is not null and v_next_cv_path is distinct from v_worker.cv_path and (
+      position('..' in v_next_cv_path) > 0
+      or position('//' in v_next_cv_path) > 0
+      or left(v_next_cv_path, 1) = '/'
+      or left(v_next_cv_path, length('cv/' || v_uid::text || '/')) <> 'cv/' || v_uid::text || '/'
+    ) then
+      raise exception 'مسار ملف السيرة الذاتية غير مصرح به.';
+    end if;
+  else
+    v_next_cv_path := v_worker.cv_path;
+  end if;
+
+  if p_payload ? 'certificate_paths' and jsonb_typeof(p_payload->'certificate_paths') = 'array' then
+    select coalesce(array_agg(clean_path), '{}'::text[])
+    into v_next_cert_paths
+    from (
+      select btrim(elem) as clean_path
+      from jsonb_array_elements_text(p_payload->'certificate_paths') as elem
+      where btrim(elem) <> ''
+      limit 10
+    ) s;
+
+    foreach v_path in array v_next_cert_paths loop
+      if not (v_path = any(coalesce(v_worker.certificate_paths, '{}'::text[]))) and (
+        position('..' in v_path) > 0
+        or position('//' in v_path) > 0
+        or left(v_path, 1) = '/'
+        or left(v_path, length('certificates/' || v_uid::text || '/')) <> 'certificates/' || v_uid::text || '/'
+      ) then
+        raise exception 'أحد مسارات الشهادات غير مصرح به.';
+      end if;
+    end loop;
+  else
+    v_next_cert_paths := v_worker.certificate_paths;
+  end if;
+
+  v_profile_changed := (
+    v_next_trade_ids is distinct from v_worker.trade_ids
+    or v_next_trades_custom is distinct from v_worker.trades_custom
+    or v_next_work_paths is distinct from v_worker.work_photo_paths
+    or v_next_portfolio_pdfs is distinct from v_worker.portfolio_pdf_paths
+    or v_next_avatar is distinct from v_worker.avatar_path
+    or v_next_bio is distinct from v_worker.bio
+    or v_next_cv_path is distinct from v_worker.cv_path
+    or v_next_cert_paths is distinct from v_worker.certificate_paths
+  );
+
+  perform set_config('awn.allow_worker_rpc', '1', true);
+  perform set_config('awn.allow_worker_doc_update', 'true', true);
+  update public.workers
+  set
+    is_available_today = v_next_available,
+    trade_ids = v_next_trade_ids,
+    trades_custom = v_next_trades_custom,
+    bio = v_next_bio,
+    avatar_path = v_next_avatar,
+    work_photo_paths = v_next_work_paths,
+    portfolio_pdf_paths = v_next_portfolio_pdfs,
+    cv_path = v_next_cv_path,
+    certificate_paths = v_next_cert_paths,
+    profile_update_needs_review = case when v_profile_changed then true else profile_update_needs_review end,
+    last_profile_update_at = case when v_profile_changed then now() else last_profile_update_at end
+  where id = v_worker.id;
+
+  return true;
+end;
+$$;
+
+revoke all on function public.worker_update_own_profile(jsonb) from public, anon;
+grant execute on function public.worker_update_own_profile(jsonb) to authenticated;
 
 -- 6.6) بيانات لوحة العامل الآمنة (بلا هويات الآخرين أو بيانات العميل الحساسة؛ وGPS فقط عند التأكيد والتفعيل)
 create or replace function public.get_worker_dashboard_data()
@@ -4752,6 +5016,11 @@ create policy "worker_docs_upload_all"
     bucket_id = 'worker-docs'
     and not public.is_agent()
     and (storage.foldername(name))[1] in ('id-front', 'id-back', 'work-photos', 'avatars')
+    and (
+      auth.uid() is null
+      or public.is_admin()
+      or (storage.foldername(name))[2] = auth.uid()::text
+    )
     and lower(storage.extension(name)) in ('jpg', 'jpeg', 'png', 'webp')
     and coalesce((metadata->>'size')::bigint, 0) <= 5242880
   );
@@ -4764,6 +5033,11 @@ create policy "worker_docs_upload_pdfs"
   with check (
     bucket_id = 'worker-docs'
     and not public.is_agent()
+    and (
+      auth.uid() is null
+      or public.is_admin()
+      or (storage.foldername(name))[2] = auth.uid()::text
+    )
     and (
       (
         (storage.foldername(name))[1] in ('cv', 'portfolio-pdfs')
@@ -4815,6 +5089,7 @@ create policy "worker_docs_select_admin_or_own_work_photos"
       public.is_admin()
       or (
         (storage.foldername(name))[1] = 'work-photos'
+        and (storage.foldername(name))[2] = auth.uid()::text
         and exists (
           select 1 from public.workers w
           where w.auth_user_id = auth.uid()
@@ -4823,6 +5098,7 @@ create policy "worker_docs_select_admin_or_own_work_photos"
       )
       or (
         (storage.foldername(name))[1] = 'avatars'
+        and (storage.foldername(name))[2] = auth.uid()::text
         and exists (
           select 1 from public.workers w
           where w.auth_user_id = auth.uid()
@@ -4831,6 +5107,7 @@ create policy "worker_docs_select_admin_or_own_work_photos"
       )
       or (
         (storage.foldername(name))[1] = 'portfolio-pdfs'
+        and (storage.foldername(name))[2] = auth.uid()::text
         and exists (
           select 1 from public.workers w
           where w.auth_user_id = auth.uid()
@@ -4839,6 +5116,7 @@ create policy "worker_docs_select_admin_or_own_work_photos"
       )
       or (
         (storage.foldername(name))[1] = 'cv'
+        and (storage.foldername(name))[2] = auth.uid()::text
         and exists (
           select 1 from public.workers w
           where w.auth_user_id = auth.uid()
@@ -4847,6 +5125,7 @@ create policy "worker_docs_select_admin_or_own_work_photos"
       )
       or (
         (storage.foldername(name))[1] = 'certificates'
+        and (storage.foldername(name))[2] = auth.uid()::text
         and exists (
           select 1 from public.workers w
           where w.auth_user_id = auth.uid()

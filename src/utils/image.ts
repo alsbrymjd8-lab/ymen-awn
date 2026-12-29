@@ -2,11 +2,17 @@ const ALLOWED_IMAGE_TYPES = new Set([
   'image/jpeg',
   'image/png',
   'image/webp',
-  'image/heic',
-  'image/heif',
 ]);
 
+const HEIC_EXT_RE = /\.(heic|heif)$/i;
 const MAX_RAW_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
+const UNSUPPORTED_IMAGE_MSG =
+  'يُرجى اختيار صورة JPG أو PNG أو WebP، أو التصوير مباشرةً من داخل التطبيق.';
+
+export function isHeicOrHeifFile(file: Pick<File, 'type' | 'name'>): boolean {
+  const type = (file.type || '').toLowerCase();
+  return type === 'image/heic' || type === 'image/heif' || HEIC_EXT_RE.test(file.name || '');
+}
 
 /**
  * يتحقق من نوع الصورة وحجمها ثم يضغطها في المتصفح بصيغة JPEG خفيفة قبل الرفع أو الحفظ.
@@ -18,8 +24,8 @@ export function compressImageToBase64(
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const normalizedType = (file.type || '').toLowerCase();
-    if (!ALLOWED_IMAGE_TYPES.has(normalizedType)) {
-      reject(new Error('يرجى اختيار صورة بصيغة مدعومة (JPG أو PNG أو WebP).'));
+    if (isHeicOrHeifFile(file) || !ALLOWED_IMAGE_TYPES.has(normalizedType)) {
+      reject(new Error(UNSUPPORTED_IMAGE_MSG));
       return;
     }
 

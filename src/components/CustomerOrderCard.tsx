@@ -690,7 +690,7 @@ export function CustomerOrderCard({
                         <input
                           ref={fileInputRef}
                           type="file"
-                          accept="image/*"
+                          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                           onChange={handleReceiptSelect}
                           className="hidden"
                         />
@@ -928,7 +928,7 @@ export function CustomerOrderCard({
                         <input
                           ref={fileInputRef}
                           type="file"
-                          accept="image/*"
+                          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                           onChange={handleReceiptSelect}
                           className="hidden"
                         />

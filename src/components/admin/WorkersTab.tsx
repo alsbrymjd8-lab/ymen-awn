@@ -704,6 +704,14 @@ export function WorkersTab({
         return;
       }
 
+      if (!worker.auth_user_id) {
+        onPatchWorker?.(worker.id, {
+          auth_user_id: result.user_id ?? worker.auth_user_id,
+          profile_mode: 'with_dashboard',
+          is_read_only_mode: false,
+        });
+      }
+
       setWorkerPassModal(null);
       setTempCreds({
         workerName: worker.full_name,
@@ -749,6 +757,14 @@ export function WorkersTab({
       if (!result.ok) {
         setWorkerPassError(result.message ?? 'تعذّر حفظ كلمة السر.');
         return;
+      }
+
+      if (!worker.auth_user_id) {
+        onPatchWorker?.(worker.id, {
+          auth_user_id: result.user_id ?? worker.auth_user_id,
+          profile_mode: 'with_dashboard',
+          is_read_only_mode: false,
+        });
       }
 
       const savedPass = workerManualPass;
