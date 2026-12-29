@@ -89,6 +89,9 @@ function createLazyDemoAdapter(): DataAdapter {
     updateWorkerOwnProfile: lazyCall(
       'updateWorkerOwnProfile'
     ) as DataAdapter['updateWorkerOwnProfile'],
+    saveWorkerFcmToken: lazyCall(
+      'saveWorkerFcmToken'
+    ) as DataAdapter['saveWorkerFcmToken'],
     uploadWorkerAvatar: lazyCall('uploadWorkerAvatar') as DataAdapter['uploadWorkerAvatar'],
     uploadWorkerWorkPhoto: lazyCall('uploadWorkerWorkPhoto') as DataAdapter['uploadWorkerWorkPhoto'],
     uploadWorkerPortfolioPdf: lazyCall(

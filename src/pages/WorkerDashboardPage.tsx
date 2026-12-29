@@ -68,7 +68,6 @@ import {
 } from '../utils/constants';
 import { compressImageToBase64 } from '../utils/image';
 import { buildWhatsAppUrl } from '../utils/phone';
-import { registerWorkerPushNotifications } from '../utils/pushNotifications';
 import { getWorkerBadge } from '../utils/workerBadges';
 
 const OrderChatPanel = lazy(() =>
@@ -175,6 +174,10 @@ export function WorkerDashboardPage() {
     exitAdminPreview,
     setUnreadCount,
     switchToCustomerUI,
+    isNativePushSupported,
+    pushState,
+    pushBusy,
+    refreshPushNotifications,
   } = useWorkerShell();
 
   const previewWorkerId = isAdminPreview ? previewState?.previewWorkerId ?? null : null;
@@ -447,11 +450,6 @@ export function WorkerDashboardPage() {
         if (!active) return;
         if (data) {
           hydrateDraftFromDashboard(data, false);
-
-          // Silent FCM push registration (safe no-op on web or missing Firebase)
-          void registerWorkerPushNotifications(async (token) => {
-            await dataAdapter.updateWorkerOwnProfile({ fcm_tokens: [token] });
-          });
         }
       } finally {
         if (active) setAuthChecked(true);
@@ -3247,6 +3245,61 @@ export function WorkerDashboardPage() {
                 <span className="min-w-0 text-[var(--text-primary)]">تبديل المظهر</span>
                 <ThemeToggle />
               </div>
+
+              {isNativePushSupported && !isAdminPreview && (
+                <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[var(--text-primary)]">إشعارات الهاتف</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                          pushBusy || pushState.status === 'checking'
+                            ? 'bg-[var(--surface-muted)] text-[var(--text-secondary)]'
+                            : pushState.status === 'enabled'
+                              ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                              : pushState.status === 'error'
+                                ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                                : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {pushBusy || pushState.status === 'checking'
+                          ? 'جاري التفعيل...'
+                          : pushState.status === 'enabled'
+                            ? 'مفعّلة'
+                            : pushState.status === 'error'
+                              ? 'خطأ في التفعيل'
+                              : 'تحتاج تفعيل'}
+                      </span>
+                    </div>
+                    {pushState.errorMessage && pushState.status !== 'enabled' && (
+                      <p className="mt-1 break-words text-[11px] font-medium leading-4 text-[var(--text-secondary)]">
+                        {pushState.errorMessage}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={() => {
+                      void refreshPushNotifications().then((res) => {
+                        if (res.status === 'enabled') {
+                          showToast('تم تفعيل وتحديث إشعارات الهاتف.');
+                        } else if (res.errorMessage) {
+                          showAlert(res.errorMessage);
+                        }
+                      });
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-muted)] px-3 py-2 text-[11px] font-extrabold text-[var(--text-primary)] transition hover:border-[var(--brand-primary)]/45 disabled:opacity-60"
+                  >
+                    {pushBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--brand-accent)]" />
+                    ) : (
+                      <Bell className="h-3.5 w-3.5 text-[var(--brand-accent)]" />
+                    )}
+                    <span>تفعيل / تحديث الإشعارات</span>
+                  </button>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5">
                 <div className="min-w-0">

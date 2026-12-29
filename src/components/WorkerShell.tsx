@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -21,6 +22,11 @@ import {
   updateAdminPreviewWorkerId,
   type AdminPreviewState,
 } from '../utils/adminPreviewSession';
+import {
+  cleanupWorkerPushListeners,
+  registerWorkerPushNotifications,
+  type WorkerPushState,
+} from '../utils/pushNotifications';
 import { setSelectedRole } from '../utils/rolePreference';
 import { DemoPreviewBanner } from './DemoPreviewBanner';
 import { Logo } from './Logo';
@@ -75,6 +81,23 @@ export function WorkerShell({ children }: WorkerShellProps) {
   const [previewMeta, setPreviewMeta] = useState<AdminPreviewMeta | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isEmployee, setIsEmployee] = useState(false);
+  const isNativePushSupported = Capacitor.isNativePlatform();
+  const [pushState, setPushState] = useState<WorkerPushState>(() => ({
+    status: isNativePushSupported ? 'idle' : 'unsupported',
+    errorMessage: null,
+    tokenPreview: null,
+  }));
+  const [pushBusy, setPushBusy] = useState(false);
+  const pushInFlightRef = useRef<Promise<WorkerPushState> | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      void cleanupWorkerPushListeners();
+    };
+  }, []);
 
   // الاستماع لتغيّر حالة معاينة الإدارة في sessionStorage
   useEffect(() => {
@@ -159,6 +182,79 @@ export function WorkerShell({ children }: WorkerShellProps) {
   const effectiveIsEmployee = isAdminPreview ? Boolean(previewMeta?.isEmployee) : isEmployee;
   const previewState = isAdminPreview ? rawPreview : null;
 
+  const refreshPushNotifications = useCallback(async (): Promise<WorkerPushState> => {
+    if (!isNativePushSupported) {
+      const unsupported: WorkerPushState = {
+        status: 'unsupported',
+        errorMessage: null,
+        tokenPreview: null,
+      };
+      if (mountedRef.current) setPushState(unsupported);
+      return unsupported;
+    }
+
+    if (!hasWorkerSession || isAdminPreview) {
+      const idleState: WorkerPushState = {
+        status: 'idle',
+        errorMessage: null,
+        tokenPreview: null,
+      };
+      if (mountedRef.current) setPushState(idleState);
+      return idleState;
+    }
+
+    if (pushInFlightRef.current) {
+      return pushInFlightRef.current;
+    }
+
+    if (mountedRef.current) {
+      setPushBusy(true);
+      setPushState((prev) => ({
+        status: 'checking',
+        errorMessage: null,
+        tokenPreview: prev.tokenPreview,
+      }));
+    }
+
+    const job = registerWorkerPushNotifications({
+      onToken: async (token) => {
+        await dataAdapter.saveWorkerFcmToken(token);
+      },
+      onBackgroundSync: (nextState) => {
+        if (mountedRef.current) {
+          setPushState(nextState);
+        }
+      },
+    }).finally(() => {
+      pushInFlightRef.current = null;
+      if (mountedRef.current) {
+        setPushBusy(false);
+      }
+    });
+
+    pushInFlightRef.current = job;
+    const result = await job;
+    if (mountedRef.current) {
+      setPushState(result);
+    }
+    return result;
+  }, [hasWorkerSession, isAdminPreview, isNativePushSupported]);
+
+  useEffect(() => {
+    if (!isNativePushSupported) return;
+    if (!hasWorkerSession || isAdminPreview) {
+      void cleanupWorkerPushListeners();
+      return;
+    }
+    void refreshPushNotifications();
+  }, [hasWorkerSession, isAdminPreview, isNativePushSupported, refreshPushNotifications]);
+
+  const effectivePushState: WorkerPushState = !isNativePushSupported
+    ? { status: 'unsupported', errorMessage: null, tokenPreview: null }
+    : !hasWorkerSession || isAdminPreview
+      ? { status: 'idle', errorMessage: null, tokenPreview: null }
+      : pushState;
+
   const exitAdminPreview = useCallback(
     (targetPath = '/admin?tab=profiles') => {
       clearAdminPreviewSession();
@@ -237,6 +333,10 @@ export function WorkerShell({ children }: WorkerShellProps) {
         unreadCount,
         setUnreadCount,
         switchToCustomerUI,
+        isNativePushSupported,
+        pushState: effectivePushState,
+        pushBusy,
+        refreshPushNotifications,
       }}
     >
       <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--surface-bg)] text-[var(--text-primary)]">

@@ -55,6 +55,7 @@ import {
   normalizeUsername,
 } from '../utils/authIdentity';
 import { checkChatMessageContent } from '../utils/chatFilter';
+import { mergeUniqueFcmToken } from '../utils/fcmTokens';
 import {
   DEFAULT_APK_DOWNLOAD_URL,
   DEFAULT_APP_LATEST_VERSION,
@@ -2106,6 +2107,29 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
 
     await saveState(state);
     return true;
+  },
+
+  async saveWorkerFcmToken(token: string): Promise<string[]> {
+    const cleanToken = token.trim();
+    if (!cleanToken) {
+      throw new Error('رمز الإشعارات المستلم فارغ.');
+    }
+    const state = await loadState();
+    const current = state.session?.profile;
+    if (!current) {
+      throw new Error('انتهت جلسة الدخول؛ أعد تسجيل الدخول لحفظ رمز الإشعارات.');
+    }
+    const worker = state.workers.find((w) => w.auth_user_id === current.id);
+    if (!worker) {
+      throw new Error('لم يتم العثور على ملف مقدّم الخدمة المرتبط بالحساب.');
+    }
+    if (worker.is_read_only_mode || worker.status === 'suspended') {
+      throw new Error('الحساب في وضع القراءة فقط أو موقوف حالياً ولا يمكن تعديله.');
+    }
+
+    worker.fcm_tokens = mergeUniqueFcmToken(worker.fcm_tokens, cleanToken);
+    await saveState(state);
+    return worker.fcm_tokens;
   },
 
   async uploadWorkerAvatar(file: File | Blob | string): Promise<string> {

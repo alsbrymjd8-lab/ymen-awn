@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { WorkerStatusV2 } from '../types';
 import type { AdminPreviewState } from '../utils/adminPreviewSession';
+import type { WorkerPushState } from '../utils/pushNotifications';
 
 export interface AdminPreviewMeta {
   workerId: string;
@@ -21,6 +22,10 @@ export interface WorkerShellContextValue {
   unreadCount: number;
   setUnreadCount: (count: number) => void;
   switchToCustomerUI: () => void;
+  isNativePushSupported: boolean;
+  pushState: WorkerPushState;
+  pushBusy: boolean;
+  refreshPushNotifications: () => Promise<WorkerPushState>;
 }
 
 export const WorkerShellContext = createContext<WorkerShellContextValue | null>(null);

@@ -1,7 +1,12 @@
 package com.awn.yemen;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -18,6 +23,8 @@ public class MainActivity extends BridgeActivity {
     static final int LIGHT_BG_COLOR = Color.parseColor("#F4F5F7");
     static final int DARK_BG_COLOR = Color.parseColor("#0E1014");
 
+    static final String DEFAULT_PUSH_CHANNEL_ID = "awn_orders";
+
     // null means follow Android system night mode until JS sends an explicit light/dark override.
     private Boolean explicitDarkMode = null;
 
@@ -25,6 +32,8 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(AwnSystemBarPlugin.class);
         super.onCreate(savedInstanceState);
+
+        ensureDefaultPushChannel();
 
         boolean initialDark = isSystemDarkMode();
         SystemBarStyle barStyle = initialDark
@@ -103,5 +112,40 @@ public class MainActivity extends BridgeActivity {
     private void applyLegacyBarColors(Window window, int color) {
         window.setStatusBarColor(color);
         window.setNavigationBarColor(color);
+    }
+
+    private void ensureDefaultPushChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return;
+        }
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null) {
+            return;
+        }
+        NotificationChannel existing = manager.getNotificationChannel(DEFAULT_PUSH_CHANNEL_ID);
+        if (existing != null && existing.getImportance() >= NotificationManager.IMPORTANCE_HIGH) {
+            return;
+        }
+
+        NotificationChannel channel = new NotificationChannel(
+            DEFAULT_PUSH_CHANNEL_ID,
+            "طلبات عون",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        channel.setDescription("إشعارات الطلبات الجديدة وتحديثات الحالة");
+        channel.enableVibration(true);
+        channel.enableLights(true);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build();
+        channel.setSound(
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+            audioAttributes
+        );
+
+        manager.createNotificationChannel(channel);
     }
 }

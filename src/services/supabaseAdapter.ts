@@ -53,6 +53,7 @@ import {
   normalizeUsername,
   resolveAuthEmail,
 } from '../utils/authIdentity';
+import { mergeUniqueFcmToken } from '../utils/fcmTokens';
 import {
   ALLOWED_CERTIFICATE_MIME_TYPES,
   ALLOWED_IMAGE_MIME_TYPES,
@@ -1206,6 +1207,54 @@ export const supabaseAdapter: DataAdapter = {
       .eq('auth_user_id', userData.user.id);
     if (error) throw new Error(error.message);
     return true;
+  },
+
+  async saveWorkerFcmToken(token: string): Promise<string[]> {
+    const cleanToken = token.trim();
+    if (!cleanToken) {
+      throw new Error('رمز الإشعارات المستلم فارغ.');
+    }
+
+    const client = requireSupabase();
+    const { data: userData, error: userErr } = await client.auth.getUser();
+    if (userErr) throw new Error(userErr.message);
+    if (!userData.user) {
+      throw new Error('انتهت جلسة الدخول؛ أعد تسجيل الدخول لحفظ رمز الإشعارات.');
+    }
+
+    const { data: existingWorker, error: fetchErr } = await client
+      .from('workers')
+      .select('id, fcm_tokens')
+      .eq('auth_user_id', userData.user.id)
+      .maybeSingle();
+
+    if (fetchErr) throw new Error(fetchErr.message);
+    if (!existingWorker) {
+      throw new Error('لم يتم العثور على ملف مقدّم الخدمة المرتبط بالحساب.');
+    }
+
+    const currentTokens = Array.isArray(existingWorker.fcm_tokens)
+      ? existingWorker.fcm_tokens.filter(
+          (item): item is string => typeof item === 'string' && item.trim().length > 0
+        )
+      : [];
+
+    const mergedTokens = mergeUniqueFcmToken(currentTokens, cleanToken);
+    const unchanged =
+      currentTokens.length === mergedTokens.length &&
+      currentTokens.every((item, idx) => item === mergedTokens[idx]);
+
+    if (unchanged) {
+      return mergedTokens;
+    }
+
+    const { error: updateErr } = await client
+      .from('workers')
+      .update({ fcm_tokens: mergedTokens })
+      .eq('id', existingWorker.id);
+
+    if (updateErr) throw new Error(updateErr.message);
+    return mergedTokens;
   },
 
   async uploadWorkerAvatar(file: File | Blob | string): Promise<string> {

@@ -1054,6 +1054,7 @@ export interface DataAdapter {
   ): Promise<AgentResubmitDocsResult>;
   getWorkerDashboardData(): Promise<WorkerDashboardData | null>;
   updateWorkerOwnProfile(patch: WorkerSelfUpdateInput): Promise<boolean>;
+  saveWorkerFcmToken(token: string): Promise<string[]>;
   uploadWorkerAvatar(file: File | Blob | string): Promise<string>;
   uploadWorkerWorkPhoto(file: File | Blob | string): Promise<string>;
   uploadWorkerPortfolioPdf(file: File | Blob | string): Promise<string>;
