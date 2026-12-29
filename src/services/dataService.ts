@@ -138,6 +138,18 @@ function createLazyDemoAdapter(): DataAdapter {
         if (unsub) unsub();
       };
     },
+    subscribeToWorkerProfile(workerId, onWorkerUpdate) {
+      let active = true;
+      let unsub: (() => void) | null = null;
+      void loadDemoAdapter().then((adapter) => {
+        if (!active) return;
+        unsub = adapter.subscribeToWorkerProfile(workerId, onWorkerUpdate);
+      });
+      return () => {
+        active = false;
+        if (unsub) unsub();
+      };
+    },
 
     listAllWorkers: lazyCall('listAllWorkers') as DataAdapter['listAllWorkers'],
     adminUpdateWorker: lazyCall('adminUpdateWorker') as DataAdapter['adminUpdateWorker'],

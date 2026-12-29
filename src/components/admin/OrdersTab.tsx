@@ -565,6 +565,33 @@ function DailyOrderEditor({
     }
   };
 
+  const notifyWorkerForOrder = async (
+    workerId: string,
+    title: string,
+    body: string
+  ) => {
+    try {
+      await dataAdapter.createNotification({
+        worker_id: workerId,
+        order_id: order.id,
+        title,
+        body,
+      });
+    } catch (err) {
+      console.warn('[Awn Notify] createNotification failed:', err);
+    }
+    try {
+      await dataAdapter.sendWorkerPush({
+        worker_id: workerId,
+        order_id: order.id,
+        title,
+        body,
+      });
+    } catch (err) {
+      console.warn('[Awn Notify] sendWorkerPush failed:', err);
+    }
+  };
+
   const handleSendForWorkerQuote = async (workerId: string) => {
     if (!workerId) {
       setErrMsg('يرجى اختيار مقدّم خدمة أولاً.');
@@ -581,28 +608,11 @@ function DailyOrderEditor({
       },
       `تم إرسال الطلب إلى «${targetWorker?.full_name ?? 'مقدّم الخدمة'}» للتسعير.`,
       async () => {
-        const notifTitle = `طلب تسعير جديد ${order.order_code}`;
-        const notifBody = `خدمة ${tradeName} (${generalArea}) — يرجى إدخال سعرك والموعد المقترح من لوحتك.`;
-        try {
-          await dataAdapter.createNotification({
-            worker_id: workerId,
-            order_id: order.id,
-            title: notifTitle,
-            body: notifBody,
-          });
-        } catch (err) {
-          console.warn('[Awn Notify] createNotification failed:', err);
-        }
-        try {
-          await dataAdapter.sendWorkerPush({
-            worker_id: workerId,
-            order_id: order.id,
-            title: notifTitle,
-            body: notifBody,
-          });
-        } catch (err) {
-          console.warn('[Awn Notify] sendWorkerPush failed:', err);
-        }
+        await notifyWorkerForOrder(
+          workerId,
+          `طلب تسعير جديد ${order.order_code}`,
+          `خدمة ${tradeName} (${generalArea}) — يرجى إدخال سعرك والموعد المقترح من لوحتك.`
+        );
       }
     );
   };
@@ -1756,7 +1766,10 @@ function DailyOrderEditor({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() =>
+                onClick={() => {
+                  const targetWorkerId = assignedWorkerId || order.assigned_worker_id;
+                  const becamePaid =
+                    payoutStatus === 'paid' && order.worker_payout_status !== 'paid';
                   void runUpdate(
                     {
                       worker_payout_status: payoutStatus,
@@ -1770,9 +1783,18 @@ function DailyOrderEditor({
                       warning_deduction_amount: parseOptionalNum(warningDeduction) ?? 0,
                       payout_date: payoutDate ? new Date(payoutDate).toISOString() : null,
                     },
-                    'تم حفظ بيانات صرف مستحقات مقدّم الخدمة.'
-                  )
-                }
+                    'تم حفظ بيانات صرف مستحقات مقدّم الخدمة.',
+                    becamePaid && targetWorkerId
+                      ? async () => {
+                          await notifyWorkerForOrder(
+                            targetWorkerId,
+                            `تم تحويل مستحقات الطلب ${order.order_code}`,
+                            `تم توثيق وتحويل مستحقاتك للطلب ${order.order_code} (${tradeName}).`
+                          );
+                        }
+                      : undefined
+                  );
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--brand-primary)]/35 bg-[var(--brand-primary-soft)] px-3.5 py-2 font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]"
               >
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
@@ -1832,7 +1854,9 @@ function DailyOrderEditor({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() =>
+                  onClick={() => {
+                    const targetWorkerId = assignedWorkerId || order.assigned_worker_id;
+                    const wasNotCancelled = order.status !== 'cancelled';
                     void runUpdate(
                       {
                         status: 'cancelled',
@@ -1841,9 +1865,18 @@ function DailyOrderEditor({
                         cancellation_note: cancelNote.trim() || null,
                         admin_notes: adminNotes.trim() || null,
                       },
-                      'تم إلغاء الطلب وتوثيق الخصم/الاسترجاع.'
-                    )
-                  }
+                      'تم إلغاء الطلب وتوثيق الخصم/الاسترجاع.',
+                      wasNotCancelled && targetWorkerId
+                        ? async () => {
+                            await notifyWorkerForOrder(
+                              targetWorkerId,
+                              `تم إلغاء الطلب ${order.order_code}`,
+                              `تم إلغاء الطلب ${order.order_code} (${tradeName}) من إدارة عون.`
+                            );
+                          }
+                        : undefined
+                    );
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 font-black text-white hover:bg-rose-700"
                 >
                   <XCircle className="h-3.5 w-3.5" />

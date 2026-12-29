@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -123,6 +123,7 @@ interface CustomerOrderCardProps {
   settings: AppSettings;
   onRefresh: () => Promise<void>;
   onPatchView?: (orderCode: string, patch: Partial<CustomerOrderTrackingView>) => void;
+  onChatOpenChange?: (orderCode: string, isOpen: boolean) => void;
   onRemoveLocal: (orderCode: string) => void;
 }
 
@@ -132,6 +133,7 @@ export function CustomerOrderCard({
   settings,
   onRefresh,
   onPatchView,
+  onChatOpenChange,
   onRemoveLocal,
 }: CustomerOrderCardProps) {
   const navigate = useNavigate();
@@ -159,6 +161,27 @@ export function CustomerOrderCard({
         view.status === 'pending_admin_review') &&
       (view.unread_messages_count ?? 0) > 0
   );
+
+  useEffect(() => {
+    onChatOpenChange?.(orderRef.order_code, chatOpen);
+    return () => {
+      onChatOpenChange?.(orderRef.order_code, false);
+    };
+  }, [chatOpen, onChatOpenChange, orderRef.order_code]);
+
+  const prevStatusRef = useRef<OrderStatusV2>(view.status);
+  useEffect(() => {
+    if (
+      prevStatusRef.current !== 'pending_admin_review' &&
+      view.status === 'pending_admin_review' &&
+      !isB2b &&
+      view.customer_rating === null &&
+      !view.rated_at
+    ) {
+      setShowRatingForm(true);
+    }
+    prevStatusRef.current = view.status;
+  }, [isB2b, view.customer_rating, view.rated_at, view.status]);
 
   const { showAlert, showToast } = useAppFeedback();
   const setActionError = useCallback(
@@ -1242,6 +1265,16 @@ export function CustomerOrderCard({
                       phone={orderRef.phone}
                       readOnly={isChatReadOnly}
                       readOnlyMessage="أُغلقت هذه المحادثة بعد انتهاء/إلغاء الطلب (للقراءة فقط)."
+                      title={
+                        view.worker_first_name
+                          ? `دردشة الطلب — ${view.worker_first_name}`
+                          : 'دردشة الطلب'
+                      }
+                      onMessagesRead={() => {
+                        if ((view.unread_messages_count ?? 0) > 0) {
+                          onPatchView?.(orderRef.order_code, { unread_messages_count: 0 });
+                        }
+                      }}
                     />
                   </Suspense>
                 )}

@@ -28,6 +28,7 @@ import {
   type WorkerPushState,
 } from '../utils/pushNotifications';
 import { setSelectedRole } from '../utils/rolePreference';
+import { clearWorkerOrderChatCache } from '../utils/orderChatCache';
 import { DemoPreviewBanner } from './DemoPreviewBanner';
 import { Logo } from './Logo';
 import { NetworkStatusBanner } from './NetworkStatusBanner';
@@ -155,6 +156,9 @@ export function WorkerShell({ children }: WorkerShellProps) {
         clearAdminPreviewSession();
         setRawPreview(null);
       }
+      if (!isWorker) {
+        clearWorkerOrderChatCache();
+      }
       if (!isWorker && !isAdmin) {
         setUnreadCount(0);
       } else if (isWorker) {
@@ -223,6 +227,11 @@ export function WorkerShell({ children }: WorkerShellProps) {
       onBackgroundSync: (nextState) => {
         if (mountedRef.current) {
           setPushState(nextState);
+        }
+      },
+      onPushReceived: () => {
+        if (mountedRef.current) {
+          window.dispatchEvent(new CustomEvent('awn-worker-push-received'));
         }
       },
     }).finally(() => {

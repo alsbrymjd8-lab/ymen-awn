@@ -1,4 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -67,6 +69,7 @@ import {
   MAX_WORKER_BIO_LENGTH,
 } from '../utils/constants';
 import { compressImageToBase64 } from '../utils/image';
+import { clearWorkerOrderChatCache } from '../utils/orderChatCache';
 import { buildWhatsAppUrl } from '../utils/phone';
 import { getWorkerBadge } from '../utils/workerBadges';
 
@@ -77,6 +80,134 @@ const OrderChatPanel = lazy(() =>
 const MAX_WORK_PHOTOS = 6;
 const MAX_BIO_LENGTH = MAX_WORKER_BIO_LENGTH;
 const VALID_TABS = new Set<WorkerTabKey>(['orders', 'payouts', 'profile', 'notifications', 'account']);
+const WORKER_REALTIME_DEBOUNCE_MS = 450;
+const WORKER_FALLBACK_POLL_MS = 18_000;
+
+interface WorkerSyncSnapshot {
+  workerId: string;
+  status: WorkerStatusV2;
+  profileMode: string;
+  isReadOnlyMode: boolean;
+  warningsCount: number;
+  warningIds: Set<string>;
+  notificationIds: Set<string>;
+  orders: Map<
+    string,
+    {
+      status: string;
+      payoutStatus: string;
+      unread: number;
+      orderCode: string;
+    }
+  >;
+}
+
+function buildWorkerSyncSnapshot(data: WorkerDashboardData): WorkerSyncSnapshot {
+  const orders = new Map<
+    string,
+    { status: string; payoutStatus: string; unread: number; orderCode: string }
+  >();
+  for (const o of data.orders) {
+    orders.set(o.id, {
+      status: o.status,
+      payoutStatus: o.worker_payout_status,
+      unread: o.unread_messages_count ?? 0,
+      orderCode: o.order_code,
+    });
+  }
+  return {
+    workerId: data.worker.id,
+    status: data.worker.status,
+    profileMode: data.worker.profile_mode ?? 'no_dashboard',
+    isReadOnlyMode: Boolean(data.worker.is_read_only_mode),
+    warningsCount: data.worker.warnings_count ?? 0,
+    warningIds: new Set((data.warnings ?? []).filter((w) => w.is_active).map((w) => w.id)),
+    notificationIds: new Set(data.notifications.map((n) => n.id)),
+    orders,
+  };
+}
+
+function detectWorkerSyncToast(
+  prev: WorkerSyncSnapshot,
+  next: WorkerDashboardData,
+  openChatOrderId: string | null
+): string | null {
+  if (prev.status !== next.worker.status) {
+    if (next.worker.status === 'approved') {
+      return 'تم اعتماد حسابك من إدارة عون — يمكنك الآن استقبال الطلبات.';
+    }
+    if (next.worker.status === 'suspended') {
+      return 'تم إيقاف حسابك مؤقتاً من إدارة عون.';
+    }
+    if (next.worker.status === 'inactive') {
+      return 'تم تحويل حالة حسابك إلى خامل.';
+    }
+    if (next.worker.status === 'needs_docs') {
+      return 'تحديث من الإدارة: يرجى استكمال الوثائق المطلوبة.';
+    }
+    if (next.worker.status === 'rejected') {
+      return 'تم تحديث حالة ملفك من إدارة عون.';
+    }
+    return 'تم تحديث حالة حسابك من إدارة عون.';
+  }
+
+  const nextReadOnly = Boolean(next.worker.is_read_only_mode);
+  const nextProfileMode = next.worker.profile_mode ?? 'no_dashboard';
+  if (prev.profileMode !== nextProfileMode || prev.isReadOnlyMode !== nextReadOnly) {
+    return nextReadOnly
+      ? 'تم تحويل حسابك إلى وضع القراءة فقط من إدارة عون.'
+      : 'تم تفعيل صلاحية لوحة التحكم لحسابك من إدارة عون.';
+  }
+
+  const nextActiveWarnings = (next.warnings ?? []).filter((w) => w.is_active);
+  const hasNewWarning =
+    (next.worker.warnings_count ?? 0) > prev.warningsCount ||
+    nextActiveWarnings.some((w) => !prev.warningIds.has(w.id));
+  if (hasNewWarning) {
+    return 'تنبيه: تم تسجيل إنذار جديد على حسابك من إدارة عون.';
+  }
+
+  for (const order of next.orders) {
+    const prevOrder = prev.orders.get(order.id);
+    if (!prevOrder) {
+      if (order.status === 'awaiting_worker_quote') {
+        return `طلب تسعير جديد (${order.order_code}) — يمكنك إرسال سعرك الآن.`;
+      }
+      if (order.status === 'confirmed') {
+        return `طلب مؤكد جديد (${order.order_code}).`;
+      }
+      continue;
+    }
+
+    if (prevOrder.status !== order.status) {
+      if (order.status === 'awaiting_worker_quote') {
+        return `طلب تسعير جديد (${order.order_code}) — يمكنك إرسال سعرك الآن.`;
+      }
+      if (order.status === 'confirmed') {
+        return `تم تأكيد الدفع للطلب ${order.order_code} — جاهز للتنسيق والتحرك.`;
+      }
+      if (order.status === 'cancelled') {
+        return `تم إلغاء الطلب ${order.order_code}.`;
+      }
+    }
+
+    if (prevOrder.payoutStatus !== 'paid' && order.worker_payout_status === 'paid') {
+      return `تم تحويل مستحقاتك للطلب ${order.order_code}.`;
+    }
+
+    const nextUnread = order.unread_messages_count ?? 0;
+    if (nextUnread > prevOrder.unread && openChatOrderId !== order.id) {
+      return `رسالة جديدة في الطلب ${order.order_code}.`;
+    }
+  }
+
+  const newestNotif = next.notifications.find((n) => !prev.notificationIds.has(n.id));
+  if (newestNotif) {
+    return newestNotif.title;
+  }
+
+  return null;
+}
 
 const WEEK_DAYS: ReadonlyArray<{ key: string; label: string }> = [
   { key: 'sat', label: 'السبت' },
@@ -302,32 +433,51 @@ export function WorkerDashboardPage() {
   const portfolioPdfInputRef = useRef<HTMLInputElement | null>(null);
   const empCvInputRef = useRef<HTMLInputElement | null>(null);
   const empCertInputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef(true);
+  const refreshInFlightRef = useRef(false);
+  const pendingSilentRefreshRef = useRef(false);
+  const prevSnapshotRef = useRef<WorkerSyncSnapshot | null>(null);
+  const openChatOrderIdRef = useRef<string | null>(null);
 
-  const loadProfileMediaUrls = useCallback(
-    async (avatarPath: string | null, workPaths: string[]) => {
-      const [avatarUrl, workEntries] = await Promise.all([
-        avatarPath ? dataAdapter.getSignedFileUrl('worker-docs', avatarPath, 600) : null,
-        Promise.all(
-          workPaths.map(async (path) => {
-            const url = await dataAdapter.getSignedFileUrl('worker-docs', path, 600);
-            return [path, url] as const;
-          })
-        ),
-      ]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
+  useEffect(() => {
+    openChatOrderIdRef.current = openChatOrderId;
+  }, [openChatOrderId]);
+
+  const loadAvatarUrl = useCallback(async (avatarPath: string | null) => {
+    const avatarUrl = avatarPath
+      ? await dataAdapter.getSignedFileUrl('worker-docs', avatarPath, 600)
+      : null;
+    if (mountedRef.current) {
       setSignedAvatarUrl(avatarUrl);
-      const map: Record<string, string> = {};
-      for (const [path, url] of workEntries) {
-        if (url) map[path] = url;
-      }
-      setSignedWorkUrls(map);
-    },
-    []
-  );
+    }
+  }, []);
+
+  const loadWorkPhotoUrls = useCallback(async (workPaths: string[]) => {
+    const workEntries = await Promise.all(
+      workPaths.map(async (path) => {
+        const url = await dataAdapter.getSignedFileUrl('worker-docs', path, 600);
+        return [path, url] as const;
+      })
+    );
+    if (!mountedRef.current) return;
+    const map: Record<string, string> = {};
+    for (const [path, url] of workEntries) {
+      if (url) map[path] = url;
+    }
+    setSignedWorkUrls(map);
+  }, []);
 
   const hydrateDraftFromDashboard = useCallback(
     (data: WorkerDashboardData, adminMode = false) => {
       setDashboard(data);
+      prevSnapshotRef.current = buildWorkerSyncSnapshot(data);
       setEditingTrades(data.worker.trade_ids);
       setEditingCustomTrade(data.worker.trades_custom.join('، '));
       setEditingBio(data.worker.bio ?? '');
@@ -378,38 +528,104 @@ export function WorkerDashboardPage() {
           isEmployee: data.worker.worker_category === 'employee',
         });
       }
-      void loadProfileMediaUrls(data.worker.avatar_path, data.worker.work_photo_paths);
+      void loadAvatarUrl(data.worker.avatar_path);
+      void loadWorkPhotoUrls(data.worker.work_photo_paths);
     },
-    [loadProfileMediaUrls, setPreviewMeta, setUnreadCount]
+    [loadAvatarUrl, loadWorkPhotoUrls, setPreviewMeta, setUnreadCount]
   );
 
   const refreshDashboard = useCallback(
     async (opts?: { silent?: boolean }) => {
       const silent = Boolean(opts?.silent);
-      const data =
-        isAdminPreview && previewWorkerId
-          ? await dataAdapter.adminGetWorkerDashboardPreview(previewWorkerId)
-          : await dataAdapter.getWorkerDashboardData();
-      if (!data) return;
-
-      if (!silent) {
-        hydrateDraftFromDashboard(data, Boolean(isAdminPreview && previewWorkerId));
+      if (silent && refreshInFlightRef.current) {
+        pendingSilentRefreshRef.current = true;
         return;
       }
 
-      // تحديث صامت بالخلفية يحفظ مدخلات البطاقات المفتوحة والنوافذ وموضع التمرير
-      setDashboard((prev) => {
-        const avatarChanged = prev?.worker.avatar_path !== data.worker.avatar_path;
-        const photosChanged =
-          (prev?.worker.work_photo_paths.join('|') ?? '') !==
-          data.worker.work_photo_paths.join('|');
-        if (avatarChanged || photosChanged) {
-          void loadProfileMediaUrls(data.worker.avatar_path, data.worker.work_photo_paths);
+      refreshInFlightRef.current = true;
+      try {
+        while (true) {
+          pendingSilentRefreshRef.current = false;
+          const data =
+            isAdminPreview && previewWorkerId
+              ? await dataAdapter.adminGetWorkerDashboardPreview(previewWorkerId)
+              : await dataAdapter.getWorkerDashboardData();
+          if (!data || !mountedRef.current) return;
+
+          if (!silent) {
+            hydrateDraftFromDashboard(data, Boolean(isAdminPreview && previewWorkerId));
+            return;
+          }
+
+          const activeChatId = openChatOrderIdRef.current;
+          const normalizedData: WorkerDashboardData = activeChatId
+            ? {
+                ...data,
+                orders: data.orders.map((o) =>
+                  o.id === activeChatId ? { ...o, unread_messages_count: 0 } : o
+                ),
+              }
+            : data;
+
+          const prevSnap = prevSnapshotRef.current;
+          if (prevSnap && prevSnap.workerId === normalizedData.worker.id) {
+            const toastMsg = detectWorkerSyncToast(prevSnap, normalizedData, activeChatId);
+            prevSnapshotRef.current = buildWorkerSyncSnapshot(normalizedData);
+            if (toastMsg) {
+              showToast(toastMsg);
+            }
+          } else {
+            prevSnapshotRef.current = buildWorkerSyncSnapshot(normalizedData);
+          }
+
+          if (isAdminPreview && previewWorkerId) {
+            setPreviewMeta({
+              workerId: normalizedData.worker.id,
+              fullName: normalizedData.worker.full_name,
+              status: normalizedData.worker.status,
+              hasAuthAccount: Boolean(
+                normalizedData.worker.has_auth_account ?? normalizedData.worker.auth_user_id
+              ),
+              isEmployee: normalizedData.worker.worker_category === 'employee',
+            });
+          }
+
+          // تحديث صامت بالخلفية يحفظ مدخلات البطاقات المفتوحة والنوافذ وموضع التمرير
+          // ولا يعيد جلب Signed URLs لصور المعرض ما لم تتغيّر مساراتها
+          setDashboard((prev) => {
+            const avatarChanged = prev?.worker.avatar_path !== normalizedData.worker.avatar_path;
+            const photosChanged =
+              (prev?.worker.work_photo_paths.join('|') ?? '') !==
+              normalizedData.worker.work_photo_paths.join('|');
+            if (avatarChanged) {
+              void loadAvatarUrl(normalizedData.worker.avatar_path);
+            }
+            if (photosChanged) {
+              void loadWorkPhotoUrls(normalizedData.worker.work_photo_paths);
+            }
+            return normalizedData;
+          });
+
+          if (!pendingSilentRefreshRef.current || !mountedRef.current) {
+            break;
+          }
         }
-        return data;
-      });
+      } catch {
+        // تجاهل تعثّر الشبكة العابر أثناء المزامنة الصامتة
+      } finally {
+        refreshInFlightRef.current = false;
+        pendingSilentRefreshRef.current = false;
+      }
     },
-    [hydrateDraftFromDashboard, isAdminPreview, loadProfileMediaUrls, previewWorkerId]
+    [
+      hydrateDraftFromDashboard,
+      isAdminPreview,
+      loadAvatarUrl,
+      loadWorkPhotoUrls,
+      previewWorkerId,
+      setPreviewMeta,
+      showToast,
+    ]
   );
 
   useEffect(() => {
@@ -471,13 +687,27 @@ export function WorkerDashboardPage() {
     };
   }, [hydrateDraftFromDashboard, isAdminPreview, previewWorkerId, setPreviewMeta, setUnreadCount]);
 
-  // Live notifications subscription + debounced silent dashboard sync
+  // اشتراك Realtime المفلتر على notifications + workers مع debounce (450ms)
   useEffect(() => {
     const workerId = dashboard?.worker.id;
-    if (!workerId) return;
+    if (!workerId || !hasWorkerSession) return;
+    let disposed = false;
     let debounceTimer: number | null = null;
 
-    const unsubscribe = dataAdapter.subscribeToWorkerNotifications(
+    const scheduleSilentRefresh = () => {
+      if (disposed) return;
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        if (!disposed) {
+          void refreshDashboard({ silent: true });
+        }
+      }, WORKER_REALTIME_DEBOUNCE_MS);
+    };
+
+    const unsubNotifications = dataAdapter.subscribeToWorkerNotifications(
       workerId,
       (incoming: WorkerNotification) => {
         setDashboard((prev) => {
@@ -488,24 +718,102 @@ export function WorkerDashboardPage() {
             notifications: [incoming, ...prev.notifications],
           };
         });
+        scheduleSilentRefresh();
+      }
+    );
 
-        if (debounceTimer !== null) {
-          window.clearTimeout(debounceTimer);
-        }
-        debounceTimer = window.setTimeout(() => {
-          debounceTimer = null;
-          void refreshDashboard({ silent: true });
-        }, 500);
+    const unsubWorkerProfile = dataAdapter.subscribeToWorkerProfile(
+      workerId,
+      () => {
+        scheduleSilentRefresh();
       }
     );
 
     return () => {
+      disposed = true;
       if (debounceTimer !== null) {
         window.clearTimeout(debounceTimer);
       }
-      unsubscribe();
+      unsubNotifications();
+      unsubWorkerProfile();
     };
-  }, [dashboard?.worker.id, refreshDashboard]);
+  }, [dashboard?.worker.id, hasWorkerSession, refreshDashboard]);
+
+  // المزامنة عند العودة من الخلفية أو عودة الإنترنت + فحص احتياطي صامت (كل 18 ثانية)
+  useEffect(() => {
+    const workerId = dashboard?.worker.id;
+    if (!workerId || !hasWorkerSession) return;
+
+    let disposed = false;
+    const triggerSync = () => {
+      if (!disposed) {
+        void refreshDashboard({ silent: true });
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        triggerSync();
+      }
+    };
+
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') {
+        triggerSync();
+      }
+    };
+
+    const handleOnline = () => {
+      triggerSync();
+    };
+
+    const handlePushReceived = () => {
+      triggerSync();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('awn-worker-push-received', handlePushReceived);
+
+    let appStateHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      void CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          triggerSync();
+        }
+      }).then((handle) => {
+        if (disposed) {
+          void handle.remove();
+          return;
+        }
+        appStateHandle = handle;
+      });
+    }
+
+    const pollId = !isAdminPreview
+      ? window.setInterval(() => {
+          if (disposed) return;
+          if (document.visibilityState !== 'visible') return;
+          if (navigator.onLine === false) return;
+          triggerSync();
+        }, WORKER_FALLBACK_POLL_MS)
+      : null;
+
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('awn-worker-push-received', handlePushReceived);
+      if (appStateHandle) {
+        void appStateHandle.remove();
+      }
+      if (pollId !== null) {
+        window.clearInterval(pollId);
+      }
+    };
+  }, [dashboard?.worker.id, hasWorkerSession, isAdminPreview, refreshDashboard]);
 
   const unreadCount = useMemo(
     () => dashboard?.notifications.filter((n) => !n.is_read).length ?? 0,
@@ -1002,6 +1310,8 @@ export function WorkerDashboardPage() {
       exitAdminPreview('/admin?tab=profiles');
       return;
     }
+    clearWorkerOrderChatCache();
+    prevSnapshotRef.current = null;
     await dataAdapter.signOut();
     setUnreadCount(0);
     navigate('/worker/login', { replace: true });
@@ -2041,6 +2351,21 @@ export function WorkerDashboardPage() {
                               orderId={order.id}
                               readOnly={chatReadOnly}
                               readOnlyMessage="هذه المحادثة للعرض فقط."
+                              title={`دردشة الطلب ${order.order_code}`}
+                              onMessagesRead={() => {
+                                setDashboard((prev) => {
+                                  if (!prev) return prev;
+                                  let changed = false;
+                                  const nextOrders = prev.orders.map((item) => {
+                                    if (item.id === order.id && (item.unread_messages_count ?? 0) > 0) {
+                                      changed = true;
+                                      return { ...item, unread_messages_count: 0 };
+                                    }
+                                    return item;
+                                  });
+                                  return changed ? { ...prev, orders: nextOrders } : prev;
+                                });
+                              }}
                             />
                           </Suspense>
                         )}

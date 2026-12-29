@@ -1093,6 +1093,10 @@ export interface DataAdapter {
     workerId: string,
     onNotification: (notification: WorkerNotification) => void
   ): () => void;
+  subscribeToWorkerProfile(
+    workerId: string,
+    onWorkerUpdate: (worker: Partial<WorkerRecord>) => void
+  ): () => void;
 
   // Admin Operations
   listAllWorkers(): Promise<WorkerRecord[]>;

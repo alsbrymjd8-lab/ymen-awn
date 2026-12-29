@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { Link, useLocation } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -14,7 +16,7 @@ import { CustomerOrderCard } from '../components/CustomerOrderCard';
 import { useAppFeedback } from '../context/app-feedback-context';
 import { isDemoMode } from '../lib/supabase';
 import { dataAdapter } from '../services/dataService';
-import type { AppSettings, CustomerOrderTrackingView } from '../types';
+import type { AppSettings, CustomerOrderTrackingView, OrderStatusV2 } from '../types';
 import { canonicalYemeniPhone, isValidCanonicalYemeniPhone } from '../utils/authIdentity';
 import { toArabicNetworkErrorMessage } from '../utils/networkError';
 import {
@@ -28,6 +30,79 @@ import { buildWhatsAppUrl } from '../utils/phone';
 interface LoadedOrderEntry {
   ref: SavedCustomerOrderRef;
   view: CustomerOrderTrackingView;
+}
+
+interface CustomerOrderSnapshot {
+  status: OrderStatusV2;
+  final_price: number | null;
+  payment_rejection_reason: string | null;
+  unread_messages_count: number;
+}
+
+const ACTIVE_ORDERS_POLL_MS = 11_000;
+
+function isOrderActiveStatus(status: OrderStatusV2): boolean {
+  return status !== 'completed' && status !== 'cancelled';
+}
+
+function buildOrderSnapshot(view: CustomerOrderTrackingView): CustomerOrderSnapshot {
+  return {
+    status: view.status,
+    final_price: view.final_price ?? null,
+    payment_rejection_reason: view.payment_rejection_reason ?? null,
+    unread_messages_count: view.unread_messages_count ?? 0,
+  };
+}
+
+function detectCustomerOrderToast(
+  prev: CustomerOrderSnapshot,
+  next: CustomerOrderTrackingView,
+  isChatOpen: boolean
+): string | null {
+  if (
+    next.payment_rejection_reason &&
+    next.payment_rejection_reason !== prev.payment_rejection_reason
+  ) {
+    return `يوجد ملاحظة على سند الدفع لطلبك ${next.order_code} — يرجى إعادة الرفع`;
+  }
+
+  if (next.status !== prev.status) {
+    if (next.status === 'quoted') {
+      return `تم تسعير طلبك ${next.order_code}`;
+    }
+    if (next.status === 'confirmed') {
+      return `تم تأكيد الدفع لطلبك ${next.order_code}`;
+    }
+    if (next.status === 'on_the_way') {
+      return `مقدّم الخدمة في الطريق لطلبك ${next.order_code}`;
+    }
+    if (next.status === 'arrived') {
+      return `وصل مقدّم الخدمة لطلبك ${next.order_code}`;
+    }
+    if (next.status === 'pending_admin_review') {
+      return `أبلغ مقدّم الخدمة بإنجاز طلبك ${next.order_code} — يرجى التقييم`;
+    }
+    if (next.status === 'completed') {
+      return `تم إكمال طلبك ${next.order_code}`;
+    }
+    if (next.status === 'cancelled') {
+      return `تم إلغاء طلبك ${next.order_code}`;
+    }
+  }
+
+  if (
+    next.final_price !== null &&
+    next.final_price !== undefined &&
+    next.final_price !== prev.final_price
+  ) {
+    return `تم تحديث سعر طلبك ${next.order_code}`;
+  }
+
+  if ((next.unread_messages_count ?? 0) > prev.unread_messages_count && !isChatOpen) {
+    return `رسالة جديدة في طلبك ${next.order_code}`;
+  }
+
+  return null;
 }
 
 const FALLBACK_SETTINGS: AppSettings = {
@@ -66,6 +141,24 @@ export function MyOrdersPage() {
   const [lookupPhone, setLookupPhone] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
   const { showAlert, showToast } = useAppFeedback();
+  const mountedRef = useRef(true);
+  const entriesRef = useRef<LoadedOrderEntry[]>([]);
+  const activePollInFlightRef = useRef(false);
+  const openChatCodesRef = useRef<Set<string>>(new Set());
+  const prevOrdersSnapshotRef = useRef<Map<string, CustomerOrderSnapshot>>(new Map());
+  const snapshotInitializedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    entriesRef.current = entries;
+  }, [entries]);
+
   const setLookupError = useCallback(
     (msg: string) => {
       if (msg) showAlert(msg);
@@ -79,6 +172,34 @@ export function MyOrdersPage() {
     [showToast]
   );
 
+  const applyFetchedEntries = useCallback(
+    (loaded: LoadedOrderEntry[], emitToasts: boolean) => {
+      let pendingToast: string | null = null;
+      const normalized = loaded.map((entry) => {
+        const isChatOpen = openChatCodesRef.current.has(entry.view.order_code);
+        const view = isChatOpen
+          ? { ...entry.view, unread_messages_count: 0 }
+          : entry.view;
+
+        if (snapshotInitializedRef.current && emitToasts && !pendingToast) {
+          const prevSnap = prevOrdersSnapshotRef.current.get(view.order_code);
+          if (prevSnap) {
+            pendingToast = detectCustomerOrderToast(prevSnap, view, isChatOpen);
+          }
+        }
+        prevOrdersSnapshotRef.current.set(view.order_code, buildOrderSnapshot(view));
+        return { ref: entry.ref, view };
+      });
+
+      snapshotInitializedRef.current = true;
+      setEntries(normalized);
+      if (pendingToast) {
+        showToast(pendingToast);
+      }
+    },
+    [showToast]
+  );
+
   const loadAllSavedOrders = useCallback(
     async (opts: boolean | { manual?: boolean; silent?: boolean } = false) => {
       const isManual = typeof opts === 'boolean' ? opts : Boolean(opts.manual);
@@ -87,11 +208,14 @@ export function MyOrdersPage() {
       if (!isSilent) setLoadError('');
       try {
         const [loadedSettings] = await Promise.all([dataAdapter.getSettings()]);
+        if (!mountedRef.current) return;
         setSettings(loadedSettings);
 
         const savedRefs = readSavedCustomerOrders();
         if (savedRefs.length === 0) {
           setEntries([]);
+          prevOrdersSnapshotRef.current.clear();
+          snapshotInitializedRef.current = true;
           return;
         }
 
@@ -110,9 +234,13 @@ export function MyOrdersPage() {
           })
         );
 
-        setEntries(results.filter((item): item is LoadedOrderEntry => item !== null));
+        if (!mountedRef.current) return;
+        applyFetchedEntries(
+          results.filter((item): item is LoadedOrderEntry => item !== null),
+          true
+        );
       } catch (err) {
-        if (!isSilent) {
+        if (!isSilent && mountedRef.current) {
           setLoadError(
             toArabicNetworkErrorMessage(
               err,
@@ -121,12 +249,79 @@ export function MyOrdersPage() {
           );
         }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (mountedRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    []
+    [applyFetchedEntries]
   );
+
+  const syncActiveOrdersSilent = useCallback(async () => {
+    if (activePollInFlightRef.current) return;
+    const activeEntries = entriesRef.current.filter((entry) =>
+      isOrderActiveStatus(entry.view.status)
+    );
+    if (activeEntries.length === 0) return;
+
+    activePollInFlightRef.current = true;
+    try {
+      const settled = await Promise.allSettled(
+        activeEntries.map((entry) =>
+          dataAdapter.getOrderForCustomer(
+            entry.ref.order_code,
+            entry.ref.tracking_token,
+            entry.ref.phone
+          )
+        )
+      );
+
+      if (!mountedRef.current) return;
+
+      const freshByCode = new Map<string, CustomerOrderTrackingView>();
+      settled.forEach((result, idx) => {
+        if (result.status === 'fulfilled' && result.value) {
+          freshByCode.set(activeEntries[idx].view.order_code, result.value);
+        }
+      });
+
+      if (freshByCode.size === 0) return;
+
+      let pendingToast: string | null = null;
+      setEntries((prev) =>
+        prev.map((item) => {
+          const fresh = freshByCode.get(item.view.order_code);
+          if (!fresh) return item;
+
+          const isChatOpen = openChatCodesRef.current.has(fresh.order_code);
+          const nextView = isChatOpen
+            ? { ...fresh, unread_messages_count: 0 }
+            : fresh;
+
+          if (snapshotInitializedRef.current && !pendingToast) {
+            const prevSnap = prevOrdersSnapshotRef.current.get(nextView.order_code);
+            if (prevSnap) {
+              pendingToast = detectCustomerOrderToast(prevSnap, nextView, isChatOpen);
+            }
+          }
+          prevOrdersSnapshotRef.current.set(
+            nextView.order_code,
+            buildOrderSnapshot(nextView)
+          );
+          return { ...item, view: nextView };
+        })
+      );
+
+      if (pendingToast) {
+        showToast(pendingToast);
+      }
+    } catch {
+      // تجاهل الأخطاء العابرة أثناء المتابعة الصامتة
+    } finally {
+      activePollInFlightRef.current = false;
+    }
+  }, [showToast]);
 
   useEffect(() => {
     let active = true;
@@ -139,6 +334,7 @@ export function MyOrdersPage() {
         const savedRefs = readSavedCustomerOrders();
         if (savedRefs.length === 0) {
           setEntries([]);
+          snapshotInitializedRef.current = true;
           return;
         }
 
@@ -158,7 +354,8 @@ export function MyOrdersPage() {
         );
 
         if (active) {
-          setEntries(results.filter((item): item is LoadedOrderEntry => item !== null));
+          const loaded = results.filter((item): item is LoadedOrderEntry => item !== null);
+          applyFetchedEntries(loaded, false);
         }
       } catch (err) {
         if (active) {
@@ -177,7 +374,75 @@ export function MyOrdersPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [applyFetchedEntries]);
+
+  const hasActiveOrders = useMemo(
+    () => entries.some((entry) => isOrderActiveStatus(entry.view.status)),
+    [entries]
+  );
+
+  // تحديث صامت ذكي للطلبات النشطة فقط + مزامنة فورية عند العودة
+  useEffect(() => {
+    if (!hasActiveOrders) return;
+
+    let disposed = false;
+    const triggerSync = () => {
+      if (!disposed) {
+        void syncActiveOrdersSilent();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        triggerSync();
+      }
+    };
+
+    const handleFocus = () => {
+      if (!document.hidden) {
+        triggerSync();
+      }
+    };
+
+    const handleOnline = () => {
+      triggerSync();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleOnline);
+
+    let appStateHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      void CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          triggerSync();
+        }
+      }).then((handle) => {
+        if (disposed) {
+          void handle.remove();
+          return;
+        }
+        appStateHandle = handle;
+      });
+    }
+
+    const pollId = window.setInterval(() => {
+      if (disposed || document.hidden || navigator.onLine === false) return;
+      triggerSync();
+    }, ACTIVE_ORDERS_POLL_MS);
+
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('online', handleOnline);
+      if (appStateHandle) {
+        void appStateHandle.remove();
+      }
+      window.clearInterval(pollId);
+    };
+  }, [hasActiveOrders, syncActiveOrdersSilent]);
 
   const handleCrossDeviceLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -215,6 +480,7 @@ export function MyOrdersPage() {
         created_at: view.created_at,
       };
       saveCustomerOrderRef(newRef);
+      prevOrdersSnapshotRef.current.set(view.order_code, buildOrderSnapshot(view));
       setEntries((prev) => [
         { ref: newRef, view },
         ...prev.filter((item) => item.view.order_code !== view.order_code),
@@ -247,17 +513,28 @@ export function MyOrdersPage() {
 
   const handleRemoveLocal = (orderCode: string) => {
     removeCustomerOrderRef(orderCode);
+    prevOrdersSnapshotRef.current.delete(orderCode);
+    openChatCodesRef.current.delete(orderCode);
     setEntries((prev) => prev.filter((item) => item.view.order_code !== orderCode));
   };
+
+  const handleChatOpenChange = useCallback((orderCode: string, isOpen: boolean) => {
+    if (isOpen) {
+      openChatCodesRef.current.add(orderCode);
+    } else {
+      openChatCodesRef.current.delete(orderCode);
+    }
+  }, []);
 
   const handlePatchOrderView = useCallback(
     (orderCode: string, patch: Partial<CustomerOrderTrackingView>) => {
       setEntries((prev) =>
-        prev.map((item) =>
-          item.view.order_code === orderCode
-            ? { ...item, view: { ...item.view, ...patch } }
-            : item
-        )
+        prev.map((item) => {
+          if (item.view.order_code !== orderCode) return item;
+          const nextView = { ...item.view, ...patch };
+          prevOrdersSnapshotRef.current.set(orderCode, buildOrderSnapshot(nextView));
+          return { ...item, view: nextView };
+        })
       );
     },
     []
@@ -331,9 +608,17 @@ export function MyOrdersPage() {
       {/* العنوان وزر التحديث */}
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-black text-[var(--text-primary)] sm:text-2xl">
-            طلباتي
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-black text-[var(--text-primary)] sm:text-2xl">
+              طلباتي
+            </h1>
+            {hasActiveOrders && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                <span>متابعة تلقائية</span>
+              </span>
+            )}
+          </div>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
             تابع حالة طلباتك ووافق على التسعيرة دون الحاجة لحساب
           </p>
@@ -342,7 +627,7 @@ export function MyOrdersPage() {
           type="button"
           onClick={() => void loadAllSavedOrders(true)}
           disabled={refreshing}
-          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--brand-accent)]/50"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-card)] px-3 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--brand-accent)]/50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
           <span>تحديث</span>
@@ -477,6 +762,7 @@ export function MyOrdersPage() {
                 settings={settings}
                 onRefresh={() => loadAllSavedOrders({ silent: true })}
                 onPatchView={handlePatchOrderView}
+                onChatOpenChange={handleChatOpenChange}
                 onRemoveLocal={handleRemoveLocal}
               />
             </div>

@@ -1451,6 +1451,34 @@ export const supabaseAdapter: DataAdapter = {
     };
   },
 
+  subscribeToWorkerProfile(
+    workerId: string,
+    onWorkerUpdate: (worker: Partial<WorkerRecord>) => void
+  ): () => void {
+    const client = requireSupabase();
+    const channel = client
+      .channel(`worker-profile-${workerId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'workers',
+          filter: `id=eq.${workerId}`,
+        },
+        (payload) => {
+          onWorkerUpdate(
+            normalizeWorkerRow((payload.new ?? {}) as Record<string, unknown>)
+          );
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void client.removeChannel(channel);
+    };
+  },
+
   // ---------------- Admin Operations ----------------
   async listAllWorkers(): Promise<WorkerRecord[]> {
     const client = requireSupabase();

@@ -394,6 +394,21 @@ export function WorkersTab({
     }
   };
 
+  const notifyWorkerSafely = (workerId: string, title: string, body: string) => {
+    void (async () => {
+      try {
+        await dataAdapter.createNotification({ worker_id: workerId, title, body });
+      } catch (err) {
+        console.warn('[Awn Worker Notify] createNotification failed:', err);
+      }
+      try {
+        await dataAdapter.sendWorkerPush({ worker_id: workerId, title, body });
+      } catch (err) {
+        console.warn('[Awn Worker Notify] sendWorkerPush failed:', err);
+      }
+    })();
+  };
+
   const handleConvertMode = async (worker: WorkerRecord, newMode: 'with_dashboard' | 'no_dashboard') => {
     if (newMode === 'no_dashboard') {
       const ok = window.confirm(
@@ -409,6 +424,15 @@ export function WorkersTab({
         profile_mode: newMode,
         is_read_only_mode: newMode === 'no_dashboard',
       });
+      notifyWorkerSafely(
+        worker.id,
+        newMode === 'with_dashboard'
+          ? 'تم تفعيل لوحة التحكم لحسابك'
+          : 'تم تحويل حسابك إلى وضع القراءة فقط',
+        newMode === 'with_dashboard'
+          ? 'أصبحت لوحة تحكم مقدّم الخدمة متاحة لك بالكامل في منصة عون.'
+          : 'تم تحويل حسابك إلى وضع القراءة فقط؛ التنسيق والطلبات تتم عبر فريق عون.'
+      );
       setToast(
         newMode === 'with_dashboard'
           ? 'تمت ترقية الملف إلى «بلوحة تحكم (with_dashboard)».'
@@ -440,6 +464,13 @@ export function WorkersTab({
       setWarningReason('');
       setWarningDeduction('0');
       setWorkerWarnings((prev) => [res.warning, ...prev]);
+      notifyWorkerSafely(
+        worker.id,
+        `تم تسجيل إنذار جديد (${res.warnings_count}/${MAX_ACTIVE_WORKER_WARNINGS_BEFORE_SUSPEND})`,
+        res.warnings_count >= MAX_ACTIVE_WORKER_WARNINGS_BEFORE_SUSPEND
+          ? `السبب: ${reason} — تم إيقاف الحساب تلقائياً لحين مراجعة الإدارة.`
+          : `السبب: ${reason}`
+      );
       setToast(
         res.warnings_count >= MAX_ACTIVE_WORKER_WARNINGS_BEFORE_SUSPEND
           ? `تم تسجيل الإنذار (${res.warnings_count}/3) وإيقاف الحساب تلقائياً (suspended).`
@@ -466,6 +497,11 @@ export function WorkersTab({
       setWorkerWarnings((prev) =>
         prev.map((w) => (w.id === warningId ? res.warning : w))
       );
+      notifyWorkerSafely(
+        res.warning.worker_id,
+        'تمت تسوية إنذار على حسابك',
+        `تم حل وإلغاء أحد الإنذارات المسجلة على حسابك (العدّاد النشط الآن: ${res.warnings_count}/${MAX_ACTIVE_WORKER_WARNINGS_BEFORE_SUSPEND}).`
+      );
       setToast(
         `تم حل/إلغاء الإنذار يدوياً (العدّاد النشط: ${res.warnings_count}/3). إعادة التفعيل قرار يدوي للإدارة.`
       );
@@ -485,6 +521,13 @@ export function WorkersTab({
         no_response_count: res.no_response_count,
         status: res.status,
       });
+      if (res.status === 'inactive') {
+        notifyWorkerSafely(
+          worker.id,
+          'تم تحويل حسابك إلى خامل',
+          'بسبب عدم الاستجابة، تم تحويل حسابك إلى خامل. يمكنك طلب إعادة التفعيل من لوحتك عند الاستعداد.'
+        );
+      }
       setToast(
         res.status === 'inactive'
           ? `تم تسجيل عدم رد (${res.no_response_count}/${res.threshold}) وتحويل الحساب إلى «خامل (inactive)».`
@@ -507,6 +550,11 @@ export function WorkersTab({
         status: 'approved',
         reactivation_requested_at: null,
       });
+      notifyWorkerSafely(
+        worker.id,
+        'تمت إعادة تفعيل حسابك',
+        'تم تصفير عدّاد عدم الرد وإعادة تفعيل حسابك لاستقبال الطلبات في منصة عون.'
+      );
       setToast('تم تصفير عدّاد عدم الرد وإعادة تفعيل الحساب.');
       void onRefresh({ silent: true });
     } catch (err) {
@@ -557,15 +605,23 @@ export function WorkersTab({
     e.preventDefault();
     if (!reviewModal) return;
     const { worker, targetStatus } = reviewModal;
+    const note = reviewNoteDraft.trim() || null;
     await updateWorker(
       worker.id,
       {
         status: targetStatus,
-        review_note: reviewNoteDraft.trim() || null,
+        review_note: note,
       },
       targetStatus === 'needs_docs'
         ? 'تم تحويل السجل إلى «ناقص وثائق / يحتاج استكمال» وإرسال الملاحظة للمندوب.'
         : 'تم رفض السجل وحفظ سبب الرفض الظاهر للمندوب.'
+    );
+    notifyWorkerSafely(
+      worker.id,
+      targetStatus === 'needs_docs' ? 'ملفك يحتاج استكمال وثائق' : 'تم تحديث حالة طلب الانضمام',
+      targetStatus === 'needs_docs'
+        ? note || 'يرجى استكمال الوثائق المطلوبة والتواصل مع فريق عون.'
+        : note || 'تم تحديث حالة طلبك من إدارة عون.'
     );
     setReviewModal(null);
     setReviewNoteDraft('');
@@ -594,6 +650,11 @@ export function WorkersTab({
       }
     }
     await updateWorker(suspendModal.id, patch, 'تم إيقاف حساب مقدّم الخدمة مؤقتاً.');
+    notifyWorkerSafely(
+      suspendModal.id,
+      'تم إيقاف حسابك مؤقتاً',
+      reason ? `السبب: ${reason}` : 'تم إيقاف حسابك مؤقتاً من إدارة عون.'
+    );
     setSuspendModal(null);
     setSuspendReason('');
   };
@@ -604,6 +665,11 @@ export function WorkersTab({
       activateModal.id,
       { status: 'approved', review_note: null },
       `تم تفعيل واعتماد حساب «${activateModal.full_name}».`
+    );
+    notifyWorkerSafely(
+      activateModal.id,
+      'تم اعتماد وتفعيل حسابك',
+      'تمت مراجعة ملفك واعتماد حسابك في منصة عون. يمكنك الآن استقبال الطلبات.'
     );
     setActivateModal(null);
   };

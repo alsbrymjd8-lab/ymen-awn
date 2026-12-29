@@ -131,9 +131,15 @@ const DEMO_WORKER_PREVIEW_PASS = 'worker1234';
 
 type AuthListener = (session: AuthSession | null) => void;
 type NotificationListener = (notification: WorkerNotification) => void;
+type WorkerProfileListener = (worker: Partial<WorkerRecord>) => void;
 
 const authListeners = new Set<AuthListener>();
 const notificationListeners = new Map<string, Set<NotificationListener>>();
+const workerProfileListeners = new Map<string, Set<WorkerProfileListener>>();
+
+function emitWorkerProfileUpdate(worker: WorkerRecord): void {
+  workerProfileListeners.get(worker.id)?.forEach((cb) => cb({ ...worker }));
+}
 
 function createId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -2557,6 +2563,22 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
     };
   },
 
+  subscribeToWorkerProfile(
+    workerId: string,
+    onWorkerUpdate: WorkerProfileListener
+  ): () => void {
+    const existing = workerProfileListeners.get(workerId) ?? new Set<WorkerProfileListener>();
+    existing.add(onWorkerUpdate);
+    workerProfileListeners.set(workerId, existing);
+    return () => {
+      const set = workerProfileListeners.get(workerId);
+      if (set) {
+        set.delete(onWorkerUpdate);
+        if (set.size === 0) workerProfileListeners.delete(workerId);
+      }
+    };
+  },
+
   // ---------------- Admin Operations ----------------
   async listAllWorkers(): Promise<WorkerRecord[]> {
     const state = await loadState();
@@ -2574,6 +2596,7 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
     if (!worker) throw new Error('مقدّم الخدمة غير موجود.');
     Object.assign(worker, patch);
     await saveState(state);
+    emitWorkerProfileUpdate(worker);
     return { ...worker };
   },
 
@@ -2801,6 +2824,7 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
       worker.status = 'inactive';
     }
     await saveState(state);
+    emitWorkerProfileUpdate(worker);
     return {
       id: worker.id,
       no_response_count: worker.no_response_count,
@@ -2823,6 +2847,7 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
       worker.status = 'approved';
     }
     await saveState(state);
+    emitWorkerProfileUpdate(worker);
     return {
       id: worker.id,
       no_response_count: worker.no_response_count,
@@ -2845,6 +2870,7 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
     worker.profile_mode = newMode;
     worker.is_read_only_mode = newMode === 'no_dashboard' ? hadDashboard : false;
     await saveState(state);
+    emitWorkerProfileUpdate(worker);
     return {
       id: worker.id,
       profile_mode: worker.profile_mode,
@@ -2899,6 +2925,7 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
     }
 
     await saveState(state);
+    emitWorkerProfileUpdate(worker);
     return {
       warning,
       warnings_count: worker.warnings_count,
@@ -2928,6 +2955,7 @@ export const demoAdapter: DataAdapter & { resetAllDemoData: () => Promise<void> 
     }
 
     await saveState(state);
+    if (worker) emitWorkerProfileUpdate(worker);
     return {
       warning: { ...warning },
       warnings_count: worker?.warnings_count ?? activeCount,

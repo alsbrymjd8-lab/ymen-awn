@@ -21,10 +21,12 @@ export interface WorkerPushState {
 export interface RegisterWorkerPushOptions {
   onToken: (token: string) => Promise<void>;
   onBackgroundSync?: (nextState: WorkerPushState) => void;
+  onPushReceived?: () => void;
 }
 
 let activeRegistrationHandle: PluginListenerHandle | null = null;
 let activeErrorHandle: PluginListenerHandle | null = null;
+let activePushReceivedHandle: PluginListenerHandle | null = null;
 
 function summarizePushError(raw: unknown): string {
   const message =
@@ -59,9 +61,14 @@ function summarizePushError(raw: unknown): string {
 }
 
 async function clearPushListeners(): Promise<void> {
-  const handles = [activeRegistrationHandle, activeErrorHandle];
+  const handles = [
+    activeRegistrationHandle,
+    activeErrorHandle,
+    activePushReceivedHandle,
+  ];
   activeRegistrationHandle = null;
   activeErrorHandle = null;
+  activePushReceivedHandle = null;
   await Promise.all(
     handles.map(async (handle) => {
       if (!handle) return;
@@ -85,6 +92,7 @@ export async function cleanupWorkerPushListeners(): Promise<void> {
 export async function registerWorkerPushNotifications({
   onToken,
   onBackgroundSync,
+  onPushReceived,
 }: RegisterWorkerPushOptions): Promise<WorkerPushState> {
   if (!Capacitor.isNativePlatform()) {
     return { status: 'unsupported', errorMessage: null, tokenPreview: null };
@@ -196,6 +204,15 @@ export async function registerWorkerPushNotifications({
               });
             }
           );
+
+          if (onPushReceived) {
+            activePushReceivedHandle = await PushNotifications.addListener(
+              'pushNotificationReceived',
+              () => {
+                onPushReceived();
+              }
+            );
+          }
 
           await PushNotifications.register();
         } catch (err) {

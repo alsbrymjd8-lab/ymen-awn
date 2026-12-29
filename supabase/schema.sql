@@ -3104,11 +3104,19 @@ begin
     return '[]'::jsonb;
   end if;
 
-  update public.order_messages
-  set is_read_by_customer = true
-  where order_id = v_order.id
-    and sender_role <> 'customer'
-    and is_read_by_customer = false;
+  if exists (
+    select 1
+    from public.order_messages
+    where order_id = v_order.id
+      and sender_role <> 'customer'
+      and is_read_by_customer = false
+  ) then
+    update public.order_messages
+    set is_read_by_customer = true
+    where order_id = v_order.id
+      and sender_role <> 'customer'
+      and is_read_by_customer = false;
+  end if;
 
   select coalesce(jsonb_agg(row_to_json(q)), '[]'::jsonb)
   into v_msgs
@@ -3249,11 +3257,19 @@ begin
     return '[]'::jsonb;
   end if;
 
-  update public.order_messages
-  set is_read_by_worker = true
-  where order_id = v_order.id
-    and sender_role <> 'worker'
-    and is_read_by_worker = false;
+  if exists (
+    select 1
+    from public.order_messages
+    where order_id = v_order.id
+      and sender_role <> 'worker'
+      and is_read_by_worker = false
+  ) then
+    update public.order_messages
+    set is_read_by_worker = true
+    where order_id = v_order.id
+      and sender_role <> 'worker'
+      and is_read_by_worker = false;
+  end if;
 
   select coalesce(jsonb_agg(row_to_json(q)), '[]'::jsonb)
   into v_msgs
